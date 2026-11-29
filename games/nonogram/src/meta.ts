@@ -36,7 +36,7 @@ export const meta: GameMeta = {
     { keys: "Enter / Check", action: "Check the board" },
   ],
   display: { surface: "dom", width: 10, height: 10 },
-  glyph: " 1 1\n+--+--+\n|##|  |\n+--+--+\n|  |##|\n+--+--+",
+  glyph: "4 ##.##\n5 #####\n3 .###.\n1 ..#..",
   theme: { accent: "#f472b6", accent2: "#38bdf8", mode: "neon" },
   maxDurationMs: 3_600_000,
   tags: ["logic", "puzzle", "grid", "turn-based"],

@@ -34,7 +34,7 @@ export const meta: GameMeta = {
     { keys: "? / Guide", action: "Show or hide how to play" },
   ],
   display: { surface: "dom", width: 5, height: 5 },
-  glyph: "+--+--+--+\n|@ |  |S |\n+--+--+--+\n|  |# |! |\n+--+--+--+",
+  glyph: "+-----+\n| \\ / |\n|  X  |\n| / \\ |\n+-----+",
   theme: { accent: "#4ade80", accent2: "#fb7185", mode: "terminal" },
   maxDurationMs: 3_600_000,
   tags: ["tactics", "turn-based", "roguelike", "grid"],

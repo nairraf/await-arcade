@@ -39,6 +39,7 @@ export const meta: GameMeta = {
     { keys: "H", action: "Show or hide the how-to guide" },
   ],
   display: { surface: "dom", width: 6, height: 6 },
+  glyph: ".---.   .---.\n|   '---'   |\n'---.   .---'\n    |   |\n    '---'",
   theme: { accent: "#22d3ee", accent2: "#f59e0b", mode: "terminal" },
   maxDurationMs: 3_600_000,
   tags: ["puzzle", "logic", "routing", "turn-based"],
