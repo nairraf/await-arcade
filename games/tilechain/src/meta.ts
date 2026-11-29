@@ -37,7 +37,7 @@ export const meta: GameMeta = {
     { keys: "H", action: "Show or hide the how-to guide" },
   ],
   display: { surface: "dom", width: 7, height: 7 },
-  glyph: "+--+--+--+\n| 3|  | 1|\n+--+--+--+\n| 2|##| 2|\n+--+--+--+",
+  glyph: "[4]\n |\n[3]-[2]\n |\n[1]",
   theme: { accent: "#38bdf8", accent2: "#f59e0b", mode: "terminal" },
   maxDurationMs: 3_600_000,
   tags: ["puzzle", "cascade", "strategy", "turn-based"],

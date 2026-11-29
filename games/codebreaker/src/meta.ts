@@ -34,7 +34,7 @@ export const meta: GameMeta = {
     { keys: "Backspace", action: "Clear slot" },
   ],
   display: { surface: "dom", width: 5, height: 10 },
-  glyph: " _ _\n|A B|\n|C D|\n|E F|",
+  glyph: " +-+\n+---+\n| o |\n| | |\n+---+",
   theme: { accent: "#a78bfa", accent2: "#fbbf24", mode: "terminal" },
   maxDurationMs: 1_800_000,
   tags: ["deduction", "logic", "puzzle", "turn-based"],

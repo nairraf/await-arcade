@@ -46,7 +46,7 @@ export const meta: GameMeta = {
     { keys: "H", action: "Show or hide the how-to guide" },
   ],
   display: { surface: "dom", width: 7, height: 7 },
-  glyph: "+--+--+--+\n|##|  |O |\n+--+--+--+\n|@ |[X]| |\n+--+--+--+",
+  glyph: "     +---+\n-->  |\\ /|\n     | X |\n     |/ \\|\n     +---+",
   theme: { accent: "#f59e0b", accent2: "#38bdf8", mode: "terminal" },
   maxDurationMs: 3_600_000,
   tags: ["puzzle", "logic", "sokoban", "grid", "turn-based"],
