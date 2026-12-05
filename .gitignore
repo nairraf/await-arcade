@@ -24,6 +24,7 @@ AGENTS.md
 # local env
 .env
 .env.*
+.kpin
 
 # terraform local state and vars (dev and prod roots)
 infra/terraform*/.terraform/
