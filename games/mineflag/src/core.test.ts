@@ -126,6 +126,34 @@ describe("mineflag core", () => {
     expect(result.verified.score?.value).toBe(result.replay.inputs.length)
   })
 
+  it("verifies a won replay as ranked in every logic mode", () => {
+    // The beta-2 prod 422s could only have come from `score.ranked === false`.
+    // Prove the client and the server agree on a won expert board, which is the
+    // divergence this test would have caught.
+    for (const logicMode of meta.modes.filter((item) => item.id.endsWith("-logic"))) {
+      for (let seed = 1; seed <= 3; seed += 1) {
+        const label = `${logicMode.id} seed ${seed}`
+        const first: MineInput = { type: "reveal", x: 4, y: 4 }
+        const state = core.step(core.create(seed, logicMode), [first], 0)
+        const inputs: MineInput[] = [first]
+
+        for (let y = 0; y < state.height; y += 1) {
+          for (let x = 0; x < state.width; x += 1) {
+            const cell = state.cells[y * state.width + x]!
+            if (!cell.mine && !cell.revealed) inputs.push({ type: "reveal", x, y })
+          }
+        }
+
+        const result = playTurn(core, meta, { seed, mode: logicMode, inputs })
+
+        expect(result.state.phase, label).toBe("won")
+        expect(result.score.ranked, label).toBe(true)
+        expect(result.verified.ok, label).toBe(true)
+        expect(result.verified.score?.value, label).toBe(result.replay.inputs.length)
+      }
+    }
+  })
+
   it("does not reveal a flagged cell", () => {
     let state = core.create(3, mode)
     state = core.step(state, [{ type: "flag", x: 2, y: 2 }], 0)
