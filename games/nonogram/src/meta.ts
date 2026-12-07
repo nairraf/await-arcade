@@ -44,6 +44,9 @@ export const meta: GameMeta = {
   display: { surface: "dom", width: 12, height: 12 },
   glyph: "4 ##.##\n5 #####\n3 .###.\n1 ..#..",
   theme: { accent: "#f472b6", accent2: "#38bdf8", mode: "neon" },
-  maxDurationMs: 3_600_000,
+  // Turn-based wall clock, not thinking time: auto-pause and agent turns add to
+  // it, and a first 12 x 12 Expert run measured 38 minutes. An hour rejected
+  // real players, so the cap is two hours — the input count is the real bound.
+  maxDurationMs: 7_200_000,
   tags: ["logic", "puzzle", "grid", "turn-based"],
 }
