@@ -3,16 +3,17 @@ import type { Replay } from "@await-arcade/contract"
 import { playTurn, verifyReplay } from "@await-arcade/framework"
 import {
   CLEAR_BOARD_PENALTY,
+  EXPERT_CHECKS,
   FAILED_CHECK_PENALTY,
+  HARD_CHECKS,
   MARK_CROSSED,
   MARK_EMPTY,
   MARK_FILLED,
-  MAX_CHECKS,
   MAX_SCORE,
-  checkBudgetFor,
-  failedCheckPenaltyFor,
   UNDONE_FILL_PENALTY,
   WIN_FLOOR,
+  checkBudgetFor,
+  failedCheckPenaltyFor,
   core,
   type NonogramInput,
   type NonogramState,
@@ -25,12 +26,18 @@ import {
   generate,
   propagateLine,
   solveGrid,
+  specFor,
 } from "./generate"
 import { meta } from "./meta"
 import fixture from "../replay.json"
 
 const easy = meta.modes.find((mode) => mode.id === "easy")!
 const hard = meta.modes.find((mode) => mode.id === "hard")!
+const expert = meta.modes.find((mode) => mode.id === "expert")!
+
+/** Board edge per mode, so a new mode cannot be added without a size here. */
+const SIZES: Readonly<Record<string, number>> = { easy: 6, hard: 10, expert: 12 }
+const modes = meta.modes
 
 function run(state: NonogramState, inputs: readonly NonogramInput[]): NonogramState {
   let next = state
@@ -141,27 +148,32 @@ describe("nonogram line solver", () => {
 })
 
 describe("nonogram generation", () => {
-  it("is deterministic and seed-sensitive in both modes", () => {
-    for (const mode of [easy, hard]) {
+  it("is deterministic and seed-sensitive in every mode", () => {
+    for (const mode of modes) {
       const left = core.serialize(core.create(1234, mode))
       expect(core.serialize(core.create(1234, mode))).toEqual(left)
       expect(core.serialize(core.create(1235, mode))).not.toEqual(left)
     }
 
-    expect(core.create(7, easy).width).toBe(6)
-    expect(core.create(7, easy).height).toBe(6)
-    expect(core.create(7, hard).width).toBe(10)
-    expect(core.create(7, hard).height).toBe(10)
+    for (const mode of modes) {
+      const size = SIZES[mode.id]!
+      expect(core.create(7, mode).width, mode.id).toBe(size)
+      expect(core.create(7, mode).height, mode.id).toBe(size)
+    }
   })
 
   it("produces logic-solvable, unique puzzles for 40 seeds per mode", () => {
-    for (const mode of [easy, hard]) {
+    for (const mode of modes) {
+      const size = SIZES[mode.id]!
+      const gate = specFor(mode).minIterations ?? 0
       for (let seed = 1; seed <= 40; seed += 1) {
         const puzzle = generate(seed, mode)
-        expect(puzzle.width, `${mode.id} seed ${seed}`).toBe(mode.id === "easy" ? 6 : 10)
+        expect(puzzle.width, `${mode.id} seed ${seed}`).toBe(size)
         expect(puzzle.rowClues).toHaveLength(puzzle.height)
         expect(puzzle.colClues).toHaveLength(puzzle.width)
         expect(solvedGrid(puzzle), `${mode.id} seed ${seed}`).toEqual([...puzzle.solution])
+        // Any mode with a declared depth gate must clear it on every seed.
+        expect(puzzle.iterations, `${mode.id} seed ${seed} depth`).toBeGreaterThanOrEqual(gate)
 
         const { width, height, solution } = puzzle
         const rowFilled = (y: number): boolean =>
@@ -176,19 +188,49 @@ describe("nonogram generation", () => {
     }
   })
 
+  it("gates Expert above the Hard puzzle class instead of just scaling it", () => {
+    const gate = specFor("expert").minIterations
+    if (gate === undefined) throw new Error("expert needs a depth gate")
+
+    let hardBelowGate = 0
+    let hardPasses = 0
+    let expertPasses = 0
+    const seeds = 120
+
+    for (let seed = 1; seed <= seeds; seed += 1) {
+      const hardPuzzle = generate(seed, hard)
+      const expertPuzzle = generate(seed, expert)
+      hardPasses += hardPuzzle.iterations
+      expertPasses += expertPuzzle.iterations
+      if (hardPuzzle.iterations < gate) hardBelowGate += 1
+      expect(expertPuzzle.iterations, `expert seed ${seed}`).toBeGreaterThanOrEqual(gate)
+    }
+
+    // If the gate rejected nothing, Expert would just be Hard with more cells.
+    expect(hardBelowGate).toBeGreaterThan(0)
+    // And the class is deeper on average, not only at its worst board.
+    expect(expertPasses / seeds).toBeGreaterThan(hardPasses / seeds)
+  })
+
   it("falls back to a verified, solvable puzzle when the cap is exhausted", () => {
-    for (const mode of [easy, hard]) {
+    for (const mode of modes) {
+      const size = SIZES[mode.id]!
       const puzzle = generate(20260419, mode, { candidateCap: 0 })
-      expect(puzzle.width).toBe(mode.id === "easy" ? 6 : 10)
-      expect(puzzle.height).toBe(mode.id === "easy" ? 6 : 10)
-      expect(solvedGrid(puzzle)).toEqual([...puzzle.solution])
+      expect(puzzle.width, mode.id).toBe(size)
+      expect(puzzle.height, mode.id).toBe(size)
+      expect(solvedGrid(puzzle), mode.id).toEqual([...puzzle.solution])
+      if (mode.id === "expert") {
+        // The safety net has to be an expert board too.
+        expect(puzzle.iterations).toBeGreaterThanOrEqual(7)
+      }
     }
   })
 
   it("verifies every fallback entry with the same solver", () => {
     for (const [id, bank] of Object.entries(FALLBACK_BANK)) {
-      const width = id === "easy" ? 6 : 10
-      const height = id === "easy" ? 6 : 10
+      const size = SIZES[id]!
+      const width = size
+      const height = size
       for (const solution of bank) {
         expect(solution).toHaveLength(width * height)
         const clues = solveGrid(
@@ -308,7 +350,7 @@ describe("nonogram rules and scoring", () => {
     const floorState: NonogramState = {
       ...fresh,
       draft: fresh.solution.map((cell) => (cell === 1 ? MARK_FILLED : MARK_EMPTY)),
-      checksUsed: MAX_CHECKS,
+      checksUsed: HARD_CHECKS,
       undoneFills: 200,
       clearsUsed: 5,
       phase: "won",
@@ -366,13 +408,15 @@ describe("nonogram rules and scoring", () => {
     expect(JSON.stringify(serialized)).not.toContain("feedback")
   })
 
-  it("sets the check budget per mode: five on easy, ten on hard", () => {
+  it("sets the check budget per mode: five easy, ten hard, twelve expert", () => {
     expect(core.create(60, easy).checkBudget).toBe(5)
     expect(core.create(60, hard).checkBudget).toBe(10)
-    expect(core.create(60, hard).checkBudget).toBe(MAX_CHECKS)
+    expect(core.create(60, expert).checkBudget).toBe(12)
+    expect(core.create(60, hard).checkBudget).toBe(HARD_CHECKS)
     expect(checkBudgetFor("easy")).toBe(5)
     expect(checkBudgetFor("hard")).toBe(10)
-    expect(checkBudgetFor("unknown")).toBe(MAX_CHECKS)
+    expect(checkBudgetFor("expert")).toBe(12)
+    expect(checkBudgetFor("unknown")).toBe(HARD_CHECKS)
   })
 
   it("loses an easy run on the fifth failed check with no leaderboard eligibility", () => {
@@ -402,21 +446,34 @@ describe("nonogram rules and scoring", () => {
 
   it("loses a hard run on the tenth failed check, not before", () => {
     let state = core.create(44, hard)
-    for (let check = 0; check < MAX_CHECKS - 1; check += 1) {
+    for (let check = 0; check < HARD_CHECKS - 1; check += 1) {
       state = core.step(state, [{ type: "check" }], 0)
     }
     expect(state.phase).toBe("playing")
 
     state = core.step(state, [{ type: "check" }], 0)
     expect(state.phase).toBe("lost")
-    expect(state.checksUsed).toBe(MAX_CHECKS)
+    expect(state.checksUsed).toBe(HARD_CHECKS)
   })
 
-  it("charges 100 per failed check on easy and 250 on hard", () => {
+  it("loses an expert run on the twelfth failed check", () => {
+    let state = core.create(44, expert)
+    for (let check = 0; check < EXPERT_CHECKS - 1; check += 1) {
+      state = core.step(state, [{ type: "check" }], 0)
+    }
+    expect(state.phase).toBe("playing")
+
+    state = core.step(state, [{ type: "check" }], 0)
+    expect(state.phase).toBe("lost")
+    expect(state.checksUsed).toBe(EXPERT_CHECKS)
+  })
+
+  it("charges 100 per failed check on easy and 250 on hard and expert", () => {
     expect(failedCheckPenaltyFor("easy")).toBe(100)
     expect(failedCheckPenaltyFor("hard")).toBe(FAILED_CHECK_PENALTY)
+    expect(failedCheckPenaltyFor("expert")).toBe(FAILED_CHECK_PENALTY)
 
-    for (const mode of [easy, hard]) {
+    for (const mode of modes) {
       const fresh = core.create(61, mode)
       const missed = core.step(fresh, [{ type: "check" }], 0)
       const solved = run(fresh, [...solutionInputs(fresh), { type: "check" }])
@@ -692,8 +749,8 @@ describe("nonogram rules and scoring", () => {
     expect(meta.score).toEqual({ type: "higher", min: 0, max: MAX_SCORE, unit: "points" })
     expect(meta.leaderboard).toBe("replay")
     expect(meta.kind).toBe("turn")
-    expect(meta.version).toBe("1.3.0")
-    expect(meta.modes.map((mode) => mode.id)).toEqual(["easy", "hard"])
+    expect(meta.version).toBe("1.4.0")
+    expect(meta.modes.map((mode) => mode.id)).toEqual(["easy", "hard", "expert"])
     expect(meta.modes.every((mode) => mode.ranked !== false)).toBe(true)
     expect(meta.controls.map((control) => control.keys)).toContain("Click / Drag")
     expect(meta.controls.map((control) => control.keys)).toContain("1 / 2 · P / C")

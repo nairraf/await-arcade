@@ -771,7 +771,11 @@ export function view(ctx: ViewContext<NonogramState, NonogramInput>): GameView<N
 
     wrap.style.setProperty(
       "--ng-cell",
-      state.width <= 6 ? "clamp(28px, 11cqi, 44px)" : "clamp(20px, 7.2cqi, 34px)",
+      state.width >= 12
+        ? "clamp(18px, 5.8cqi, 30px)"
+        : state.width <= 6
+          ? "clamp(28px, 11cqi, 44px)"
+          : "clamp(20px, 7.2cqi, 34px)",
     )
     grid.style.setProperty("--ng-w", String(state.width))
     grid.style.setProperty("--ng-h", String(state.height))
