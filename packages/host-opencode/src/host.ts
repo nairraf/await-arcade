@@ -54,7 +54,10 @@ export class OpenCodeHost extends LocalHost {
   }
 
   override async submit(run: RunResult): Promise<SubmitResult> {
-    if (!run.runId) return super.submit(run)
+    // A lost/unranked run must never reach the server: it can only answer 422
+    // "run is not eligible for the leaderboard". Delegate so the base guard and
+    // the local-best bookkeeping stay in one place.
+    if (!run.runId || !run.score.ranked) return super.submit(run)
 
     const result = (await this.client.rpc(Api).submit({
       runId: run.runId,
