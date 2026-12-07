@@ -76,8 +76,10 @@ A win is the only ranked result:
   answering a turn, or you walking away — costs nothing. Elapsed time appears
   only at the end of the board `rankKey` as a tiebreak between identical scores,
   the way Mineflag's daily board orders moves then server time. A run longer than
-  `meta.maxDurationMs` (one hour) is still rejected outright at submit — the cap
-  guards replay size, not speed — so finish or restart within the hour. Five
+  `meta.maxDurationMs` (two hours; turn-based wall clock includes auto-pauses and
+  agent turns, and a first 12 × 12 run measured 38 minutes) is still rejected
+  outright at submit — the cap guards replay size, not speed — so finish or
+  restart within that window. Five
   failed checks on the 6 × 6 board, ten on 10 × 10, or twelve on 12 × 12 lose the
   run and score `0`, unranked. Failed checks only report “not solved yet”; on a
   loss the wrongly filled (`✕`) and missed (`□`) cells are revealed.

@@ -788,4 +788,13 @@ describe("nonogram replay fixture", () => {
     expect(replay.modeId).toBe("hard")
     expect(replay.inputs.filter((event) => event.input.type === "check")).toHaveLength(2)
   })
+
+  it("accepts a real Expert-length run instead of rejecting it at the hour", () => {
+    // A first playtest of the 12 x 12 mode took 38 minutes; turn-based wall
+    // clock also includes agent pauses. 90 minutes must still verify.
+    const replay = fixture as unknown as Replay<NonogramInput>
+    const slow: Replay<NonogramInput> = { ...replay, durationMs: 90 * 60 * 1000 }
+
+    expect(verifyReplay(core, meta, slow).ok).toBe(true)
+  })
 })
