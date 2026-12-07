@@ -12,14 +12,17 @@ export type NonogramMark =
   | typeof MARK_CROSSED
 
 /** A check is the only way to find out whether the board is right. */
-export const MAX_CHECKS = 10
 export const MAX_SCORE = 10_000
 export const WIN_FLOOR = 100
 /**
  * Check budgets per mode. A smaller board gets a tighter budget: five checks on
- * a 6 x 6 grid, ten on the 10 x 10 grid.
+ * a 6 x 6 grid, ten on 10 x 10, twelve on 12 x 12.
  */
 export const EASY_CHECKS = 5
+/** The hard budget, also the default for a mode the table does not name. */
+export const HARD_CHECKS = 10
+/** Expert gives two extra checks for the 44 extra cells, not a free pass. */
+export const EXPERT_CHECKS = 12
 /**
  * Precision penalties per mode. One miss should cost a similar share of the
  * ceiling in either mode, so easy charges less than hard.
@@ -27,14 +30,38 @@ export const EASY_CHECKS = 5
 export const EASY_FAILED_CHECK_PENALTY = 100
 export const FAILED_CHECK_PENALTY = 250
 
+interface ModeLimits {
+  readonly checks: number
+  readonly penalty: number
+}
+
+const DEFAULT_LIMITS: ModeLimits = { checks: HARD_CHECKS, penalty: FAILED_CHECK_PENALTY }
+
+/**
+ * Per-mode limits live in one table. Branching on a single id would silently
+ * hand every future mode the fallback numbers.
+ */
+const MODE_LIMITS: Readonly<Record<string, ModeLimits>> = {
+  easy: { checks: EASY_CHECKS, penalty: EASY_FAILED_CHECK_PENALTY },
+  hard: DEFAULT_LIMITS,
+  expert: { checks: EXPERT_CHECKS, penalty: FAILED_CHECK_PENALTY },
+}
+
+/** Own-property lookup, so `"constructor"` cannot resolve to an inherited object. */
+function limitsFor(modeId: string): ModeLimits {
+  return Object.prototype.hasOwnProperty.call(MODE_LIMITS, modeId)
+    ? MODE_LIMITS[modeId]!
+    : DEFAULT_LIMITS
+}
+
 /** The number of checks a mode allows before the run is lost. */
 export function checkBudgetFor(modeId: string): number {
-  return modeId === "easy" ? EASY_CHECKS : MAX_CHECKS
+  return limitsFor(modeId).checks
 }
 
 /** Points deducted per failed check in the given mode. */
 export function failedCheckPenaltyFor(modeId: string): number {
-  return modeId === "easy" ? EASY_FAILED_CHECK_PENALTY : FAILED_CHECK_PENALTY
+  return limitsFor(modeId).penalty
 }
 export const UNDONE_FILL_PENALTY = 25
 export const CLEAR_BOARD_PENALTY = 100

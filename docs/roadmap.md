@@ -62,7 +62,7 @@ talking to the backend.
 - **Auto-pause on agent attention (done on `development`):** user-togglable `Auto-pause: On / Off` setting in the shell, backed by native `running -> idle` / `permission.asked` listeners in OpenCode and a `Stop` lifecycle hook + long-poll bridge in Antigravity.
 - **Turn-based cartridges:**
   1. **Telegraphed Micro-Tactics (`lockstep`, done on `development`)** — 5×5 / 6×6 grid survival with telegraphed enemy attacks and tactical moves/pushes/abilities.
-  2. **Nonogram / Picross (`nonogram`, done on `development`)** — deterministic, solvable logic-grid puzzles with row/column clues.
+  2. **Nonogram / Picross (`nonogram`, done on `development`)** — deterministic, solvable logic-grid puzzles with row/column clues. Easy 6×6 (5 checks), Hard 10×10 (10), and Expert 12×12 (12) gated so the line solver needs at least seven passes: Expert is a deeper puzzle class, not a bigger Hard board.
   3. **Tile Chain Drop (`tilechain`, done on `development`)** — Drop7-style numbered column drops triggering deterministic chain cascades.
   4. **Circuit / Signal Router (`router`, done on `development`)** — tile-rotation power routing puzzle (`Netwalk`-style) with unlimited turns and par-scaled scoring.
   5. **Symbolic Codebreaker (`codebreaker`, done on `development`)** — compact symbol deduction (`Mastermind`-style, zero dictionary bloat).

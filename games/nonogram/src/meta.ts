@@ -6,7 +6,7 @@ export const meta: GameMeta = {
   description:
     "Read the row and column clues, fill the right cells, and reveal the hidden pattern using pure logic — never a guess.",
   author: "Await Arcade",
-  version: "1.3.0",
+  version: "1.4.0",
   engines: { arcade: "^0.1.0" },
   kind: "turn",
   modes: [
@@ -22,6 +22,12 @@ export const meta: GameMeta = {
       description: "10 × 10 grid · 10 checks · pure line logic",
       difficulty: 2,
     },
+    {
+      id: "expert",
+      title: "Expert",
+      description: "12 × 12 grid · 12 checks · deep multi-wave line logic",
+      difficulty: 3,
+    },
   ],
   score: { type: "higher", min: 0, max: 10_000, unit: "points" },
   leaderboard: "replay",
@@ -35,7 +41,7 @@ export const meta: GameMeta = {
     { keys: "1 / 2 · P / C", action: "Overlap notes · promote / clear" },
     { keys: "Enter / Check", action: "Check the board" },
   ],
-  display: { surface: "dom", width: 10, height: 10 },
+  display: { surface: "dom", width: 12, height: 12 },
   glyph: "4 ##.##\n5 #####\n3 .###.\n1 ..#..",
   theme: { accent: "#f472b6", accent2: "#38bdf8", mode: "neon" },
   maxDurationMs: 3_600_000,

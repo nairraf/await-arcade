@@ -2,20 +2,23 @@
 
 A deterministic logic-grid puzzle. Every row and column clue describes the runs
 of filled cells in that line; fill the grid to match all of them. `easy` is a
-6 × 6 board at roughly 55% fill, `hard` is 10 × 10 at roughly 50%. Both modes are
-ranked on a win and get their own board.
+6 × 6 board at roughly 55% fill, `hard` is 10 × 10 at roughly 50%, and `expert`
+is 12 × 12 at roughly 50% gated so the line solver needs at least seven passes.
+All three modes are ranked on a win and get their own board.
 
 Generated puzzles are guaranteed to be solvable by pure line logic — no
 guessing, no backtracking — and the logic solution is the only grid the clues
 can describe. If 200 seeded candidates are rejected, the game falls back to a
 pre-verified puzzle for the mode, so `create()` always returns a playable board.
+Every mode must ship a same-size fallback: the module refuses to load without
+one rather than serving a board whose clues cannot fit its grid.
 
 ## Files
 
 - `src/meta.ts` — id, modes, score bounds, controls, DOM surface, accent.
-- `src/generate.ts` — seeded candidate drawing, clue derivation, the pure line
-  solver, and the fallback bank. No DOM, no network, no wall-clock time, no
-  unseeded randomness.
+- `src/generate.ts` — seeded candidate drawing, per-mode acceptance gates, clue
+  derivation, the pure line solver, and the fallback bank. No DOM, no network, no
+  wall-clock time, no unseeded randomness.
 - `src/core.ts` — pure game rules: coordinate cell marks, checks, score, and
   serialization.
 - `src/view.ts` — DOM grid, clue rails, overlap scratchpad, pointer/drag/touch
@@ -63,8 +66,8 @@ A win is the only ranked result:
 - **Complexity ceiling (`base`)**: derived deterministically from board size,
   line-solver depth (`iterations`), and total clue runs (`15 × cells +
   (120 or 160) × iterations + 25 × runs`).
-- **Precision deductions**: `-100` per failed check on easy and `-250` on hard
-  before the winning check,
+- **Precision deductions**: `-100` per failed check on easy and `-250` on hard or
+  expert before the winning check,
   `-25` per undone or overwritten filled cell, and `-100` per **Clear board**
   reset (plus any filled cells wiped), clamped at a 100-point floor. Toggling
   `Cross ×`, `Note 1`, and `Note 2` is free.
@@ -75,9 +78,9 @@ A win is the only ranked result:
   the way Mineflag's daily board orders moves then server time. A run longer than
   `meta.maxDurationMs` (one hour) is still rejected outright at submit — the cap
   guards replay size, not speed — so finish or restart within the hour. Five
-  failed checks on the 6 × 6 board, or ten on the 10 × 10 board, lose the run and
-  score `0`, unranked. Failed checks only report “not solved yet”; on a loss the
-  wrongly filled (`✕`) and missed (`□`) cells are revealed.
+  failed checks on the 6 × 6 board, ten on 10 × 10, or twelve on 12 × 12 lose the
+  run and score `0`, unranked. Failed checks only report “not solved yet”; on a
+  loss the wrongly filled (`✕`) and missed (`□`) cells are revealed.
 
 ## Rules
 
@@ -85,9 +88,12 @@ A win is the only ranked result:
 density, rejects empty or solid boards and any board with an empty outer row or
 column, derives the clues, and accepts only puzzles the line solver finishes
 with the original grid. Rejections continue on the same stream up to a hard cap
-of 200. The solver is pure and deterministic: for each line it enumerates every
-legal block placement and keeps only the cells that are filled in every
-placement or empty in every placement.
+of 200. A mode may also declare `minIterations`: Expert rejects any candidate the
+solver finishes in fewer than seven passes, so its boards take six productive
+row+column sweeps and are not the easy/hard class with extra cells. The solver
+is pure and deterministic: for each line it enumerates every legal block
+placement and keeps only the cells that are filled in every placement or empty
+in every placement.
 
 Bump `meta.version` when the rules, scoring, or generator acceptance change so
 old replays are rejected instead of silently scoring under new rules.
