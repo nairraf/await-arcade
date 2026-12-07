@@ -16,6 +16,13 @@ export interface ModeSpec {
   readonly height: number
   /** Target fraction of filled cells when drawing a candidate. */
   readonly density: number
+  /**
+   * Minimum line-solver passes the finished puzzle must need. This is the only
+   * depth lever the generator has: a board a single sweep can finish is the
+   * same puzzle class as easy, just wider. Boards that resolve too quickly are
+   * rejected like any other uninteresting candidate.
+   */
+  readonly minIterations?: number
 }
 
 export interface GeneratedPuzzle {
@@ -47,6 +54,10 @@ export interface SolveResult {
 const MODE_SPECS: Readonly<Record<string, ModeSpec>> = {
   easy: { width: 6, height: 6, density: 0.55 },
   hard: { width: 10, height: 10, density: 0.5 },
+  // 12 x 12, gated so the solver needs at least seven passes — six productive
+  // row+column sweeps plus the final no-change sweep. Hard's median is five,
+  // so this is a different deduction class, not the same board with more cells.
+  expert: { width: 12, height: 12, density: 0.5, minIterations: 7 },
 }
 
 /**
@@ -78,11 +89,39 @@ export const FALLBACK_BANK: Readonly<Record<string, readonly (readonly number[])
       0, 0, 0, 0, 1, 1, 0, 0, 0, 0,
     ],
   ],
+  expert: [
+    [
+      0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 0, 0,
+      0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 1,
+      1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 1,
+      0, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0,
+      0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 1,
+      1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 1, 1,
+      1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 0,
+      0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1,
+      1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 1,
+      0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1,
+      0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 0,
+      0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1,
+    ],
+  ],
+}
+
+// Every declared mode must ship a fallback of its own size. Checked at import
+// time so a mode added without a bank entry fails the build and the tests
+// instead of handing a player a board whose clues cannot fit its grid.
+for (const [id, spec] of Object.entries(MODE_SPECS)) {
+  const expected = spec.width * spec.height
+  if (!(FALLBACK_BANK[id] ?? []).some((grid) => grid.length === expected)) {
+    throw new Error(`nonogram: mode ${id} needs a ${spec.width}x${spec.height} fallback puzzle`)
+  }
 }
 
 export function specFor(mode: Pick<Mode, "id"> | string): ModeSpec {
   const id = typeof mode === "string" ? mode : mode.id
-  return MODE_SPECS[id] ?? MODE_SPECS.easy!
+  return Object.prototype.hasOwnProperty.call(MODE_SPECS, id)
+    ? MODE_SPECS[id]!
+    : MODE_SPECS.easy!
 }
 
 /**
@@ -365,7 +404,8 @@ function puzzleFrom(
  * propagated solution matches the grid that produced the clues. Candidates
  * come from one seeded stream, so the same seed and mode always yield the same
  * puzzle. After `candidateCap` rejections the deterministic fallback bank is
- * used; this function never throws and never loops without a bound.
+ * used, so it never loops without a bound. A misconfigured mode fails at import
+ * rather than shipping an unsolvable board.
  */
 export function generate(
   seed: number,
@@ -387,15 +427,28 @@ export function generate(
     const clues = cluesFor(candidate, spec.width, spec.height)
     const solved = solveGrid(clues.rows, clues.cols)
     if (!solved.solved || !sameGrid(solved.grid, candidate)) continue
+    if (spec.minIterations !== undefined && solved.iterations < spec.minIterations) continue
 
     return puzzleFrom(spec, candidate, solved.iterations)
   }
 
   const id = typeof mode === "string" ? mode : mode.id
-  const bank = FALLBACK_BANK[id] ?? FALLBACK_BANK.easy!
+  // Unknown ids already resolve to the easy spec, so they use the easy bank the
+  // same way. Only same-size entries are usable: clues are derived from the
+  // requested spec, so a shorter grid would produce a board that cannot be
+  // solved. The import-time check above guarantees at least one entry survives.
+  const bankId = Object.prototype.hasOwnProperty.call(FALLBACK_BANK, id) ? id : "easy"
+  const bank = (FALLBACK_BANK[bankId] ?? []).filter(
+    (grid) => grid.length === spec.width * spec.height,
+  )
   // Pick from the end of the same stream, keeping the fallback deterministic.
   const fallback = bank[rng.int(0, bank.length - 1)]!
   const clues = cluesFor(fallback, spec.width, spec.height)
   const solved = solveGrid(clues.rows, clues.cols)
+  if (!solved.solved || !sameGrid(solved.grid, fallback)) {
+    // Unreachable with a verified bank (the suite solves every entry); a loud
+    // error beats silently ranking an unsolvable board.
+    throw new Error(`nonogram: fallback for mode ${id} is not line-solvable`)
+  }
   return puzzleFrom(spec, fallback, solved.iterations)
 }
