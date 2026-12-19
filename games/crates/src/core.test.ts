@@ -23,7 +23,7 @@ import {
   type MoveDir,
 } from "./core"
 import { meta } from "./meta"
-import fixture from "../replay.json"
+import fixture from "../fixtures/easy.json"
 
 const easy = meta.modes.find((mode) => mode.id === "easy")!
 const hard = meta.modes.find((mode) => mode.id === "hard")!

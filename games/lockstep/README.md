@@ -43,7 +43,7 @@ pointing at the runner never fires.
 npm run dev                 # play it at http://localhost:5199
 npm run test                # rules and replay checks
 npm run aa -- sync          # regenerate the shell and server registries
-npm run fixtures            # regenerate replay.json from solver.ts
+npm run fixtures            # regenerate fixtures/*.json from solver.ts
 ```
 
 The committed fixture is a full Skirmish win (seed 10). Regenerate it after any

@@ -9,7 +9,8 @@ times" game, and it is meant to be replaced.
 - `src/core.ts` — pure, deterministic simulation and score. No DOM, no network.
 - `src/view.ts` — DOM or canvas rendering and input. Calls `ctx.dispatch`.
 - `src/core.test.ts` — determinism and replay checks.
-- `arcade.config.ts` — tells `aa sync` where the three parts live.
+- `qa/bot.ts` — deterministic QA policies used by the registry tests.
+- `arcade.config.ts` — tells `aa sync` where the parts live.
 
 ## Commands
 

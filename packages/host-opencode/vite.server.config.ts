@@ -29,8 +29,9 @@ export default defineConfig({
                   type: "module",
                   exports: {
                     ".": "./server.js",
-                    "./gui-experimental": "./gui-experimental.cjs",
+                    "./gui-experimental": "./gui/plugin.toml",
                   },
+                  files: ["server.js", "gui"],
                 },
                 null,
                 2,

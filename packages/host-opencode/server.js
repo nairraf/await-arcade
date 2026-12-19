@@ -13,6 +13,21 @@ const QUEUE_KEY = "submit.queue"
 const HOST = "opencode"
 const STATE_DIR = stateDir(pluginId)
 
+// OpenCode 2.6.4 validates RPC outputs as strict JSON values. The session layer
+// represents "no best yet" as `{ best: undefined }`, which is not a valid JSON
+// property value and makes the RPC fail with `rpc.invalid_output`. Normalise
+// every handler's result the way JSON.stringify does, returning `{}` when a
+// handler resolves to undefined.
+function jsonOutput(value) {
+  if (value === undefined) return {}
+  const serialized = JSON.stringify(value)
+  return serialized === undefined ? {} : JSON.parse(serialized)
+}
+
+function output(run) {
+  return async (input) => jsonOutput(await run(input))
+}
+
 export default {
   id: pluginId,
   async setup(ctx) {
@@ -33,13 +48,13 @@ export default {
     })
 
     await ctx.rpc.register(Api, {
-      start: (input) => session.start(input.gameId, input.modeId),
-      submit: (input) => session.submit(input.runId, input.replay),
-      best: (input) => session.best(input.gameId, input.modeId),
-      board: (input) => session.board(input.gameId, input.modeId),
-      playerBest: (input) => session.playerBest(input.gameId, input.modeId),
-      daily: () => session.daily(),
-      dailyStart: async (input) => {
+      start: output((input) => session.start(input.gameId, input.modeId)),
+      submit: output((input) => session.submit(input.runId, input.replay)),
+      best: output((input) => session.best(input.gameId, input.modeId)),
+      board: output((input) => session.board(input.gameId, input.modeId)),
+      playerBest: output((input) => session.playerBest(input.gameId, input.modeId)),
+      daily: output(() => session.daily()),
+      dailyStart: output(async (input) => {
         try {
           return await session.dailyStart(input.challengeId)
         } catch (error) {
@@ -48,18 +63,18 @@ export default {
           }
           throw error
         }
-      },
-      dailyBoard: (input) => session.dailyBoard(input.challengeId),
-      ghost: (input) => session.ghost(input.ghostId),
-      profile: () => session.profile(),
-      status: () => session.status(),
-      authStatus: () => session.status(),
-      authStart: () => session.authStart(),
-      authPoll: (input) => session.authPoll(input.flowId),
-      authSignOut: () => session.authSignOut(),
-      deleteAccount: () => session.deleteAccount(),
-      updateName: (input) => session.updateName(input.displayName),
-      nameAvailable: (input) => session.nameAvailable(input.displayName),
+      }),
+      dailyBoard: output((input) => session.dailyBoard(input.challengeId)),
+      ghost: output((input) => session.ghost(input.ghostId)),
+      profile: output(() => session.profile()),
+      status: output(() => session.status()),
+      authStatus: output(() => session.status()),
+      authStart: output(() => session.authStart()),
+      authPoll: output((input) => session.authPoll(input.flowId)),
+      authSignOut: output(() => session.authSignOut()),
+      deleteAccount: output(() => session.deleteAccount()),
+      updateName: output((input) => session.updateName(input.displayName)),
+      nameAvailable: output((input) => session.nameAvailable(input.displayName)),
     })
   },
 }

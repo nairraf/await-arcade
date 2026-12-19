@@ -1,0 +1,22 @@
+{
+  "extends": "@opencode/plugin/gui-experimental/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@opencode/plugin": ["../../node_modules/@opencode/plugin/gui-experimental/types/plugin.d.ts"],
+      "@opencode/ui": ["../../node_modules/@opencode/plugin/gui-experimental/types/ui.d.ts"],
+      "@rune/ui": ["../../node_modules/@opencode/plugin/gui-experimental/types/ui.d.ts"],
+      "@await-arcade/contract": ["./src/gui/contract.d.ts"]
+    }
+  },
+  "include": [
+    "src/gui/init.ts",
+    "src/gui/bridge.ts",
+    "src/gui/attention.ts",
+    "src/gui/embed-html.d.ts",
+    "src/gui/contract.d.ts",
+    "src/protocol.ts",
+    "src/profile.js",
+    "src/env.d.ts"
+  ],
+  "exclude": ["**/*.test.ts"]
+}

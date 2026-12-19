@@ -1,17 +1,17 @@
 # Await Arcade for OpenCode Desktop
 
-The OpenCode host is a GUI plugin: a pinned **Await Arcade** side-panel tab, a
-command, and a titlebar pill. It mounts the same framework, shell, four
-cartridges, shared boards, daily challenge, and ghost practice as the
-Antigravity sidecar.
+The OpenCode host is a **Psychoscript GUI plugin** for OpenCode Desktop 2.6.4+:
+a pinned **Await Arcade** side-panel tab, a command, and a titlebar pill. It
+embeds the same framework-free shell, cartridges, shared boards, daily
+challenge, and ghost practice as the Antigravity sidecar.
 
 ## Install
 
-The beta-2 release installer is the normal path:
+The release installer is the normal path:
 
 ```sh
-tar -xzf await-arcade-beta-2.tar.gz
-node await-arcade-beta-2/install.mjs --opencode-only --verify
+tar -xzf await-arcade-*.tar.gz
+node await-arcade-*/install.mjs --opencode-only --verify
 ```
 
 Omit `--opencode-only` to install both hosts. The installer copies the plugin
@@ -34,33 +34,54 @@ Restart OpenCode after installing or rebuilding:
 opencode service restart
 ```
 
+On OpenCode Desktop 2.6.4 or newer, approve the plugin under **Settings >
+Extensions > Plugins**. It requests only the `embeds` and `server-rpc`
+capabilities. Approval is tied to the SHA-256 hash of the plugin files, so a
+rebuild prompts again; **Reload** in the same settings page picks up a rebuilt
+plugin.
+
 ## Build
 
 ```sh
 npm run build --workspace @await-arcade/host-opencode
 ```
 
-This writes `gui-experimental.cjs` and the bundled server half at
-`dist/server.js`. The release package places that bundle at the package root as
-`server.js`; OpenCode 2.2.7 discovers local plugins by root `server.js` as well
-as package exports.
+This writes the generated plugin folder (`gui/plugin.toml`, `gui/init.js`,
+`gui/embed-html.js`) and the bundled server half at `dist/server.js`. The GUI
+folder is a build output and is gitignored.
 
-The GUI API is experimental. The scaffold pins `@opencode/plugin` to `2.2.5`.
-Rebuild after changing anything under `packages/shell`, `packages/framework`, or
-`games/`.
+- `gui/plugin.toml` declares the plugin (`contract = "1.22"`), capabilities
+  `["embeds", "server-rpc"]`, and the global `storage` store.
+- `gui/init.js` is the Psychoscript window half: it registers the panel,
+  command, and titlebar item, creates one lazy embed, bridges RPC calls to the
+  local server via `Server.RpcAsync`, persists shell storage through
+  `Store.Value("storage")`, and pushes agent-attention events from `Sessions`.
+- `gui/embed-html.js` exports the single-file arcade document (the same shell
+  bundle the Antigravity host ships) for `Embeds.CreateAsync({ html })`.
+
+Sources live under `src/gui/` (window half, attention tracker, bridge router),
+`src/embed/` (embed host adapter and entry), and `src/protocol.ts` (shared
+bridge contract and validators). The scaffold pins `@opencode/plugin` to
+`2.6.4`; the legacy Solid `.cjs` bundle is no longer used and is removed on
+build.
 
 ## What is wired
 
-- Pinned **Await Arcade** tab in every session’s side region.
+- Pinned **Await Arcade** side-panel tab in every session, toggled with
+  `HidePanel`/`OpenPanel`, plus an unavailable/error fallback with **Reload
+  Arcade**.
 - `Await Arcade` command in the palette and a titlebar pill.
-- Launcher, four cartridges, local bests, pause, restart.
-- GitHub Device Flow sign-in, per-host session, account panel, and deletion.
+- Launcher, ten cartridges, local bests, pause, restart.
+- GitHub Device Flow sign-in, per-host session, account panel, and deletion
+  (external links and clipboard copy are bridged to the host's system browser
+  and clipboard).
 - Shared boards, daily challenge, XP/medals/rank, and ghost practice.
+- Auto-pause on agent replies and permission/question prompts.
 
 ## Uninstall
 
 ```sh
-node await-arcade-beta-2/install.mjs --uninstall --yes --opencode-only
+node await-arcade-*/install.mjs --uninstall --yes --opencode-only
 ```
 
 Use `--keep-data` to preserve auth/settings, or omit `--opencode-only` to remove

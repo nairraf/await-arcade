@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "gameId": "crates",
+  "gameVersion": "1.1.0",
+  "frameworkVersion": "0.1.0",
+  "modeId": "endless",
+  "seed": 20260421,
+  "kind": "turn",
+  "durationMs": 30000,
+  "inputs": [
+    {
+      "tick": 0,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 1,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 2,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 3,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 4,
+      "input": {
+        "type": "move",
+        "dir": "right"
+      }
+    },
+    {
+      "tick": 5,
+      "input": {
+        "type": "move",
+        "dir": "right"
+      }
+    },
+    {
+      "tick": 6,
+      "input": {
+        "type": "move",
+        "dir": "right"
+      }
+    },
+    {
+      "tick": 7,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 8,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 9,
+      "input": {
+        "type": "move",
+        "dir": "right"
+      }
+    },
+    {
+      "tick": 10,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 11,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 12,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 13,
+      "input": {
+        "type": "move",
+        "dir": "right"
+      }
+    },
+    {
+      "tick": 14,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 15,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 16,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 17,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 18,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 19,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 20,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 21,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 22,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 23,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 24,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 25,
+      "input": {
+        "type": "move",
+        "dir": "right"
+      }
+    },
+    {
+      "tick": 26,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 27,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 28,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 29,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 30,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 31,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 32,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    },
+    {
+      "tick": 33,
+      "input": {
+        "type": "move",
+        "dir": "up"
+      }
+    },
+    {
+      "tick": 34,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 35,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 36,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 37,
+      "input": {
+        "type": "move",
+        "dir": "right"
+      }
+    },
+    {
+      "tick": 38,
+      "input": {
+        "type": "move",
+        "dir": "down"
+      }
+    },
+    {
+      "tick": 39,
+      "input": {
+        "type": "move",
+        "dir": "left"
+      }
+    }
+  ],
+  "stateHash": "e77aee40"
+}

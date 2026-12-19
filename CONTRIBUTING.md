@@ -17,7 +17,7 @@ You do **not** need Firebase, Google Cloud, or GitHub OAuth credentials to build
 
 ## Branching and releases
 
-- `main` is the stable, public branch. Every commit should pass `npm run check`, `npm run build`, and `npm run build:hosts`.
+- `main` is the stable, public branch. Every commit should pass `npm run check`, `npm run qa:web`, `npm run build`, and `npm run build:hosts`.
 - `development` is the integration branch for in-progress work. **Target `development` when opening PRs.**
 - Feature branches start from `development` (`feat/...`, `fix/...`).
 - Maintainers merge `development` into `main` at milestones, tag the release (`beta-1`, ...), deploy the hosted web app and Cloud Run verifier, and publish updated host bundles.
@@ -32,7 +32,7 @@ npm run aa -- new-game my-game
 npm install
 ```
 
-`new-game` copies [skills/await-arcade-game/templates/game](skills/await-arcade-game/templates/game) into `games/my-game/`, replaces the id and title placeholders, and runs `npm run aa -- sync` to regenerate both [packages/shell/src/registry.generated.ts](packages/shell/src/registry.generated.ts) and [packages/server/src/registry.generated.ts](packages/server/src/registry.generated.ts). Running `npm install` afterward links `@await-arcade/game-my-game` in workspace `node_modules`. Commit the updated `package-lock.json` with the new workspace — CI runs `npm ci`, which fails when the lock file is missing the package.
+`new-game` copies [skills/await-arcade-game/templates/game](skills/await-arcade-game/templates/game) into `games/my-game/`, replaces the id and title placeholders, and runs `npm run aa -- sync` to regenerate [packages/shell/src/registry.generated.ts](packages/shell/src/registry.generated.ts), [packages/shell/src/qa.registry.generated.ts](packages/shell/src/qa.registry.generated.ts), and [packages/server/src/registry.generated.ts](packages/server/src/registry.generated.ts). Running `npm install` afterward links `@await-arcade/game-my-game` in workspace `node_modules`. Commit the updated `package-lock.json` with the new workspace — CI runs `npm ci`, which fails when the lock file is missing the package.
 
 ### 2. Build manually or with an AI coding agent
 
@@ -57,7 +57,7 @@ npm run dev
 
 This starts Vite at `http://localhost:5199` using `LocalHost` (offline storage, no backend required). Use normal browser DevTools and hot reload to debug rendering, keyboard/mouse/touch controls, pause/restart, mute, and reduced-motion behavior.
 
-### Capture and verify a real `replay.json`
+### Capture and verify a replay fixture
 
 1. Play a complete run in `npm run dev` until you reach the Game Over screen.
 2. Click **Download replay** on the Game Over screen to save the recorded input log as JSON.
@@ -65,15 +65,16 @@ This starts Vite at `http://localhost:5199` using `LocalHost` (offline storage, 
    ```sh
    npm run aa -- verify my-game path/to/downloaded-replay.json
    ```
-4. Once your gameplay and scoring are settled, save a verified run as `games/my-game/replay.json`.
+4. Once your gameplay and scoring are settled, save a verified run for each ranked mode as `games/my-game/fixtures/<mode>.json`.
 
 ### Run tests and pre-PR checks
 
-Add unit and determinism tests in `games/my-game/src/core.test.ts` (using `playTurn` / `playRealtime` from `@await-arcade/framework`), then run the full local validation suite:
+Add unit and determinism tests in `games/my-game/src/core.test.ts` (using `playTurn` / `playRealtime` from `@await-arcade/framework`), add deterministic QA policies in `games/my-game/qa/bot.ts` for every ranked mode, then run the full local validation suite:
 
 ```sh
 npm run aa -- sync
 npm run check
+npm run qa
 npm run build
 npm run build:hosts
 ```
@@ -81,8 +82,9 @@ npm run build:hosts
 Here is what `npm run check` validates before CI runs the same pipeline:
 
 - `npm run typecheck` and `npm run typecheck:host` (workspace + OpenCode host TypeScript checks).
-- `npm test` (Vitest suite across packages and games).
-- `npm run aa -- check`, which scans pure files in `games/<id>/src/` (excluding `*.test.ts` and `*view.ts`) for banned globals (`Math.random`, `Date.now`, `performance.now`, `window.`, `document.`, `localStorage`, `fetch(`, `eval(`, `new Function`, `globalThis`, `setTimeout(`, `setInterval(`, `requestAnimationFrame(`) and verifies every `games/<id>/replay.json` fixture through `verifyReplay`.
+- `npm test` (Vitest suite across packages and games, including the registry-driven metadata/fixture contract, seeded fuzz walks, and deterministic QA-policy checks).
+- `npm run aa -- check`, which scans pure files in `games/<id>/src/` (excluding `*.test.ts` and `*view.ts`) for banned globals (`Math.random`, `Date.now`, `performance.now`, `window.`, `document.`, `localStorage`, `fetch(`, `eval(`, `new Function`, `globalThis`, `setTimeout(`, `setInterval(`, `requestAnimationFrame(`), verifies every `games/<id>/fixtures/<mode>.json` fixture through `verifyReplay` (one for each ranked mode), and checks the cartridge declares a QA policy module.
+- `npm run qa` adds `npm run qa:web`: a Playwright smoke over every cartridge and mode in the real browser shell (render, input, pause/resume, lobby, leaderboard). Locally it uses the installed Chrome channel; CI installs Playwright Chromium.
 
 If you also want to smoke-test the local HTTP verifier API against your replay, you can start it locally on `http://127.0.0.1:8787` with:
 
@@ -94,7 +96,7 @@ npm --workspace @await-arcade/server run dev
 
 1. Sign off your commits with DCO (`git commit -s`).
 2. Push your branch to your fork and open a PR targeting `development`, filling out [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md).
-3. GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) automatically runs `npm ci`, `npm run check`, `npm run build`, and `npm run build:hosts`.
+3. GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) automatically runs `npm ci`, `npm run check`, installs Playwright Chromium, runs `npm run qa:web`, then runs `npm run build` and `npm run build:hosts`.
 4. Maintainers review against the checklists below. Once merged into `development`, new cartridges are bundled into the web app, hosted verifier, and OpenCode/Antigravity host releases on the next `main` milestone release.
 
 ## Determinism checklist
@@ -117,12 +119,13 @@ npm --workspace @await-arcade/server run dev
       win rates over 200+ seeds per mode, in the PR).
 - [ ] Keyboard playable; pause; mute; reduced-motion respected.
 - [ ] Score is derived from state, not trusted from the client.
-- [ ] Replay fixture verifies (`npm run aa -- verify <id> games/<id>/replay.json`).
+- [ ] Replay fixtures verify for every ranked mode (`games/<id>/fixtures/<mode>.json`).
+- [ ] `games/<id>/qa/bot.ts` provides a deterministic QA policy for every ranked mode.
 - [ ] Original or CC0/CC-BY assets; `LICENSES.md` if assets ship.
 - [ ] Trademark-safe name and art.
 - [ ] Bundle size and frame rate are reasonable.
 - [ ] No network calls from the game core.
-- [ ] `npm run check`, `npm run build`, and `npm run build:hosts` pass.
+- [ ] `npm run check`, `npm run qa:web`, `npm run build`, and `npm run build:hosts` pass.
 
 ## Ownership
 

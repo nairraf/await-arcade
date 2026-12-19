@@ -16,7 +16,7 @@ import {
   traceDrop,
 } from "./core"
 import { meta } from "./meta"
-import fixture from "../replay.json"
+import fixture from "../fixtures/skirmish.json"
 
 const skirmish = meta.modes.find((mode) => mode.id === "skirmish")!
 const endless = meta.modes.find((mode) => mode.id === "endless")!

@@ -165,31 +165,37 @@ describe("cartridge contract", () => {
     }
   })
 
-  it("has a verified replay fixture for every cartridge", () => {
-    const withFixtures = readdirSync(gamesDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(path.join(gamesDir, entry.name, "replay.json")))
-      .map((entry) => entry.name)
-      .sort()
-
-    expect(withFixtures).toEqual(games.map(({ meta }) => meta.id).sort())
-
+  it("has a verified replay fixture for every ranked mode", () => {
     for (const { meta, core } of games) {
-      const replay = JSON.parse(
-        readFileSync(path.join(gamesDir, meta.id, "replay.json"), "utf8"),
-      ) as Replay
+      const rankedModes = meta.modes
+        .filter((mode) => mode.ranked !== false)
+        .map((mode) => mode.id)
+        .sort()
+      const fixturesDir = path.join(gamesDir, meta.id, "fixtures")
+      const files = existsSync(fixturesDir)
+        ? readdirSync(fixturesDir)
+            .filter((name) => name.endsWith(".json"))
+            .map((name) => name.slice(0, -".json".length))
+            .sort()
+        : []
 
-      expect(replay.gameId, `${meta.id} fixture game`).toBe(meta.id)
-      expect(replay.gameVersion, `${meta.id} fixture version`).toBe(meta.version)
-      expect(
-        meta.modes.some((mode) => mode.id === replay.modeId),
-        `${meta.id} fixture mode ${replay.modeId}`,
-      ).toBe(true)
+      expect(files, `${meta.id} fixture modes`).toEqual(rankedModes)
 
-      const result = verifyReplay(core, meta, replay)
-      expect(result.ok, `${meta.id} fixture: ${result.reason ?? "unknown"}`).toBe(true)
-      expect(Number.isFinite(result.score?.value), `${meta.id} fixture score`).toBe(true)
-      expect(result.score!.value).toBeGreaterThanOrEqual(meta.score.min)
-      expect(result.score!.value).toBeLessThanOrEqual(meta.score.max)
+      for (const modeId of rankedModes) {
+        const replay = JSON.parse(
+          readFileSync(path.join(fixturesDir, `${modeId}.json`), "utf8"),
+        ) as Replay
+
+        expect(replay.gameId, `${meta.id}/${modeId} fixture game`).toBe(meta.id)
+        expect(replay.gameVersion, `${meta.id}/${modeId} fixture version`).toBe(meta.version)
+        expect(replay.modeId, `${meta.id}/${modeId} fixture mode`).toBe(modeId)
+
+        const result = verifyReplay(core, meta, replay)
+        expect(result.ok, `${meta.id}/${modeId} fixture: ${result.reason ?? "unknown"}`).toBe(true)
+        expect(Number.isFinite(result.score?.value), `${meta.id}/${modeId} fixture score`).toBe(true)
+        expect(result.score!.value).toBeGreaterThanOrEqual(meta.score.min)
+        expect(result.score!.value).toBeLessThanOrEqual(meta.score.max)
+      }
     }
   })
 })

@@ -34,15 +34,24 @@ if [[ "$DEV" -eq 1 ]]; then
   APP_ID="await-arcade-dev"
   DISPLAY_NAME="Await Arcade (Dev)"
   OPENCODE_SRC="$ROOT/packages/host-opencode/.dev"
-  if [[ ! -f "$OPENCODE_SRC/server.js" || ! -f "$OPENCODE_SRC/gui-experimental.cjs" ]]; then
-    echo "Dev OpenCode bundle missing under $OPENCODE_SRC." >&2
-    echo "Run first: npm run build:hosts:dev" >&2
-    exit 1
-  fi
+  for file in server.js gui/plugin.toml gui/init.js gui/embed-html.js; do
+    if [[ ! -f "$OPENCODE_SRC/$file" ]]; then
+      echo "Dev OpenCode bundle missing $OPENCODE_SRC/$file." >&2
+      echo "Run first: npm run build:hosts:dev" >&2
+      exit 1
+    fi
+  done
 else
   APP_ID="await-arcade"
   DISPLAY_NAME="Await Arcade"
   OPENCODE_SRC="$ROOT/packages/host-opencode"
+  for file in dist/server.js gui/plugin.toml gui/init.js gui/embed-html.js; do
+    if [[ ! -f "$OPENCODE_SRC/$file" ]]; then
+      echo "OpenCode bundle missing $OPENCODE_SRC/$file." >&2
+      echo "Run first: npm run build:hosts" >&2
+      exit 1
+    fi
+  done
 fi
 
 PLUGINS_DIR="${OPENCODE_PLUGINS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugins}"

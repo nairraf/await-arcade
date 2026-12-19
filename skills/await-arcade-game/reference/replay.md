@@ -43,6 +43,7 @@ interface Replay<I> {
 
 ## Fixtures
 
-Put a verified run at `games/<id>/replay.json`. `npm run aa -- check`
-verifies it on every run. Bump `meta.version` if you change the rules; old
-fixtures should then fail loudly rather than silently pass.
+Put a verified run for each ranked mode at `games/<id>/fixtures/<mode>.json`.
+`npm run aa -- check` verifies them on every run. Bump `meta.version` if you
+change the rules; old fixtures should then fail loudly rather than silently
+pass.

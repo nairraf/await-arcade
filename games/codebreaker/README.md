@@ -23,7 +23,7 @@ scores 0 and is not leaderboard eligible.
 - `src/view.ts` — DOM board, guess history, keyboard and touch input.
 - `src/core.test.ts` — feedback math, win/loss/invalid paths, determinism, and
   replay-fixture verification.
-- `replay.json` — a verified two-attempt win for `classic`.
+- `fixtures/{classic,expert}.json` — verified two-attempt wins for both modes.
 - `arcade.config.ts` — tells `aa sync` where the three parts live.
 
 ## Controls

@@ -1,6 +1,7 @@
-import { writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import type { Mode } from "@await-arcade/contract"
 import { playRealtime, playTurn } from "../packages/framework/src/testkit"
 import { core as cyclesCore } from "../games/light-cycles/src/core"
 import { meta as cyclesMeta } from "../games/light-cycles/src/meta"
@@ -25,6 +26,16 @@ import { core as tileCore } from "../games/tilechain/src/core"
 import { meta as tileMeta } from "../games/tilechain/src/meta"
 import type { TilechainInput } from "../games/tilechain/src/core"
 import {
+  boardModeFor,
+  core as crateCore,
+  DIRS as CRATE_DIRS,
+  generateBoard,
+  roomScore,
+  roomSeed,
+} from "../games/crates/src/core"
+import { meta as crateMeta } from "../games/crates/src/meta"
+import type { CrateInput, CrateModeId, CrateState } from "../games/crates/src/core"
+import {
   core as routerCore,
   generateBoard as generateRouterBoard,
   periodOf as routerPeriodOf,
@@ -32,14 +43,34 @@ import {
 } from "../games/router/src/core"
 import type { RouterInput } from "../games/router/src/core"
 import { meta as routerMeta } from "../games/router/src/meta"
-import { core as crateCore, generateBoard, roomScore, roomSeed } from "../games/crates/src/core"
-import { meta as crateMeta } from "../games/crates/src/meta"
-import type { CrateInput } from "../games/crates/src/core"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
-function mineInputs(seed: number): MineInput[] {
-  const mode = minesMeta.modes[0]!
+type Result = {
+  readonly replay: unknown
+  readonly state: unknown
+  readonly score: { readonly value: number }
+  readonly verified: { readonly ok: boolean; readonly reason?: string }
+}
+
+const written: string[] = []
+
+function writeFixture(gameId: string, modeId: string, result: Result, label: string): void {
+  if (!result.verified.ok) {
+    throw new Error(`${label} fixture failed: ${result.verified.reason ?? "unknown"}`)
+  }
+  const dir = path.join(root, "games", gameId, "fixtures")
+  mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, `${modeId}.json`)
+  writeFileSync(file, `${JSON.stringify(result.replay, null, 2)}\n`)
+  written.push(`${gameId}/${modeId}: score=${result.score.value}`)
+}
+
+/* ------------------------------------------------------------------ */
+/* Mineflag: reveal every safe cell in every ranked mode               */
+/* ------------------------------------------------------------------ */
+
+function mineInputs(seed: number, mode: Mode): MineInput[] {
   const first: MineInput = { type: "reveal", x: 0, y: 0 }
   const state = minesCore.step(minesCore.create(seed, mode), [first], 0)
   const inputs: MineInput[] = [first]
@@ -54,19 +85,36 @@ function mineInputs(seed: number): MineInput[] {
   return inputs
 }
 
-const mines = playTurn(minesCore, minesMeta, {
-  seed: 42,
-  mode: minesMeta.modes[0]!,
-  inputs: mineInputs(42),
-  durationMs: 20_000,
-})
+for (const mode of minesMeta.modes) {
+  const inputs = mineInputs(42, mode)
+  const result = playTurn(minesCore, minesMeta, {
+    seed: 42,
+    mode,
+    inputs,
+    durationMs: 20_000,
+  })
+  writeFixture("mineflag", mode.id, result, `mineflag/${mode.id}`)
+}
 
-const cycles = playRealtime(cyclesCore, cyclesMeta, {
-  seed: 123,
-  mode: cyclesMeta.modes[0]!,
-  ticks: 4000,
-  inputs: [],
-})
+/* ------------------------------------------------------------------ */
+/* Light Cycles: ranked solo mode                                      */
+/* ------------------------------------------------------------------ */
+
+{
+  const mode = cyclesMeta.modes.find((item) => item.id === "solo")
+  if (!mode) throw new Error("light-cycles: missing solo mode")
+  const result = playRealtime(cyclesCore, cyclesMeta, {
+    seed: 123,
+    mode,
+    ticks: 4000,
+    inputs: [],
+  })
+  writeFixture("light-cycles", mode.id, result, "light-cycles/solo")
+}
+
+/* ------------------------------------------------------------------ */
+/* Mergegrid: classic                                                  */
+/* ------------------------------------------------------------------ */
 
 function mergeInputs(seed: number): MergeInput[] {
   const mode = mergeMeta.modes[0]!
@@ -83,40 +131,66 @@ function mergeInputs(seed: number): MergeInput[] {
   return inputs
 }
 
-const merge = playTurn(mergeCore, mergeMeta, {
-  seed: 42,
-  mode: mergeMeta.modes[0]!,
-  inputs: mergeInputs(42),
-  durationMs: 60_000,
-})
+{
+  const mode = mergeMeta.modes[0]!
+  const result = playTurn(mergeCore, mergeMeta, {
+    seed: 42,
+    mode,
+    inputs: mergeInputs(42),
+    durationMs: 60_000,
+  })
+  writeFixture("mergegrid", mode.id, result, "mergegrid/classic")
+}
 
-const brickstorm = playRealtime(brickstormCore, brickstormMeta, {
-  seed: 77,
-  mode: brickstormMeta.modes[0]!,
-  ticks: 20_000,
-  inputs: [
-    { tick: 30, input: { target: 80 } },
-    { tick: 90, input: { target: 240 } },
-  ],
-})
+/* ------------------------------------------------------------------ */
+/* Brickstorm: classic                                                 */
+/* ------------------------------------------------------------------ */
 
-const lock = playTurn(lockCore, lockMeta, {
-  seed: 10,
-  mode: lockMeta.modes[0]!,
-  inputs: greedySolve(10, lockMeta.modes[0]!, 200),
-  durationMs: 12_000,
-})
+{
+  const mode = brickstormMeta.modes[0]!
+  const result = playRealtime(brickstormCore, brickstormMeta, {
+    seed: 77,
+    mode,
+    ticks: 20_000,
+    inputs: [
+      { tick: 30, input: { target: 80 } },
+      { tick: 90, input: { target: 240 } },
+    ],
+  })
+  writeFixture("brickstorm", mode.id, result, "brickstorm/classic")
+}
 
-/**
- * Codebreaker fixture: a two-attempt solve. The opener is a guaranteed miss
- * (every slot shifted off the secret), so the log carries real feedback, then
- * the secret is typed in exactly.
- *
- * A symbol costs `symbol + 1` forward cycles from an empty slot (empty starts
- * at A on `cycle +1`), so the input log stays readable.
- */
-function codebreakerInputs(seed: number): CodebreakerInput[] {
-  const mode = codeMeta.modes[0]!
+/* ------------------------------------------------------------------ */
+/* Lockstep: skirmish (greedy win) + endless (some points then loss)   */
+/* ------------------------------------------------------------------ */
+
+for (const mode of lockMeta.modes) {
+  const inputs =
+    mode.id === "endless"
+      ? [...greedySolve(10, mode, 20), ...Array.from({ length: 80 }, () => ({ action: "wait" as const }))]
+      : greedySolve(10, mode, 200)
+  const result = playTurn(lockCore, lockMeta, {
+    seed: 10,
+    mode,
+    inputs,
+    durationMs: 12_000,
+  })
+  writeFixture("lockstep", mode.id, result, `lockstep/${mode.id}`)
+  if (mode.id === "endless") {
+    const state = result.state as { phase: string; points: number }
+    if (state.phase !== "lost" || state.points <= 0) {
+      throw new Error(
+        `lockstep/endless fixture shape drifted: phase=${state.phase} points=${state.points}`,
+      )
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Codebreaker: solve every mode from its own secret                   */
+/* ------------------------------------------------------------------ */
+
+function codebreakerInputs(seed: number, mode: Mode): CodebreakerInput[] {
   const state = codeCore.create(seed, mode)
   const inputs: CodebreakerInput[] = []
 
@@ -133,24 +207,30 @@ function codebreakerInputs(seed: number): CodebreakerInput[] {
   return inputs
 }
 
-const CODE_SEED = 20260418
-const code = playTurn(codeCore, codeMeta, {
-  seed: CODE_SEED,
-  mode: codeMeta.modes[0]!,
-  inputs: codebreakerInputs(CODE_SEED),
-  durationMs: 24_000,
-})
+for (const mode of codeMeta.modes) {
+  const seed = mode.id === "classic" ? 20260418 : 20260419
+  const inputs = codebreakerInputs(seed, mode)
+  const result = playTurn(codeCore, codeMeta, {
+    seed,
+    mode,
+    inputs,
+    durationMs: 24_000,
+  })
+  writeFixture("codebreaker", mode.id, result, `codebreaker/${mode.id}`)
+  const state = result.state as { attemptsUsed: number }
+  if (state.attemptsUsed !== 2 || result.score.value !== 900) {
+    throw new Error(
+      `codebreaker/${mode.id} fixture shape drifted: attempts=${state.attemptsUsed} score=${result.score.value}`,
+    )
+  }
+}
 
-/**
- * Nonogram fixture: one deliberate failed check on the empty hard board, then
- * the solution's cells are marked and checked for a clean win. For seed
- * 20260419 (complexity 3650), one failed check deducts 250 (base 3400) and
- * 60s elapsed yields a 797-point time bonus for a verified score of 4197.
- */
-const NONOGRAM_MODE = nonogramMeta.modes.find((mode) => mode.id === "hard")!
+/* ------------------------------------------------------------------ */
+/* Nonogram: fill the solution after one failed check, then check       */
+/* ------------------------------------------------------------------ */
 
-function nonogramInputs(seed: number): NonogramInput[] {
-  const state = nonogramCore.create(seed, NONOGRAM_MODE)
+function nonogramInputs(seed: number, mode: Mode): NonogramInput[] {
+  const state = nonogramCore.create(seed, mode)
   const inputs: NonogramInput[] = [{ type: "check" }]
 
   for (let index = 0; index < state.solution.length; index += 1) {
@@ -168,58 +248,126 @@ function nonogramInputs(seed: number): NonogramInput[] {
 }
 
 const NONOGRAM_SEED = 20260419
-const nonogramScript = nonogramInputs(NONOGRAM_SEED)
-const nonogram = playTurn(nonogramCore, nonogramMeta, {
-  seed: NONOGRAM_SEED,
-  mode: NONOGRAM_MODE,
-  inputs: nonogramScript,
-  durationMs: 60_000,
-})
+const nonogramScores: Record<string, number> = { easy: 1375, hard: 3400, expert: 5535 }
+for (const mode of nonogramMeta.modes) {
+  const inputs = nonogramInputs(NONOGRAM_SEED, mode)
+  const result = playTurn(nonogramCore, nonogramMeta, {
+    seed: NONOGRAM_SEED,
+    mode,
+    inputs,
+    durationMs: 60_000,
+  })
+  writeFixture("nonogram", mode.id, result, `nonogram/${mode.id}`)
+  const state = result.state as { checksUsed: number }
+  if (
+    inputs.filter((input) => input.type === "check").length !== 2 ||
+    state.checksUsed !== 2 ||
+    result.score.value !== nonogramScores[mode.id]
+  ) {
+    throw new Error(
+      `nonogram/${mode.id} fixture shape drifted: checks=${state.checksUsed} score=${result.score.value}`,
+    )
+  }
+}
 
-/**
- * Tile Chain Drop fixture: a 28-drop skirmish win found by a greedy rollout at
- * the 32-clear target. Seed 285 clears 32 tiles (4 of them cracked) with a
- * seven-wave chain and 3420 chain points; 7 drops saved add 175 and the win
- * bonus adds 200 for a verified score of 3795.
- */
-const TILECHAIN_MODE = tileMeta.modes.find((mode) => mode.id === "skirmish")!
-const TILECHAIN_SEED = 285
-// 28 drops, 32 clears (the skirmish target), 4 cracked tiles and a seven-wave chain.
-const TILECHAIN_COLUMNS = [
-  3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 4, 0, 0, 2, 0,
-]
-const tilechainScript: TilechainInput[] = TILECHAIN_COLUMNS.map((col) => ({
-  type: "drop",
-  col,
-}))
-const tilechain = playTurn(tileCore, tileMeta, {
-  seed: TILECHAIN_SEED,
-  mode: TILECHAIN_MODE,
-  inputs: tilechainScript,
-  durationMs: 45_000,
-})
+/* ------------------------------------------------------------------ */
+/* Tile Chain Drop: skirmish win + endless loss                        */
+/* ------------------------------------------------------------------ */
 
-/**
- * Circuit Router fixture: one redundant clockwise/counter-clockwise pair on the
- * first movable tile, then the shortest restoration of every tile to the
- * generator's reference spanning tree. Seed 20260420 is pinned so the guard
- * below notices any silent change to generation, par, or scoring.
- */
-const ROUTER_MODE = routerMeta.modes.find((mode) => mode.id === "easy")!
-const ROUTER_SEED = 20260420
-const routerGenerated = generateRouterBoard(ROUTER_SEED, ROUTER_MODE)
+{
+  const mode = tileMeta.modes.find((item) => item.id === "skirmish")!
+  const columns = [
+    3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 3, 0, 0, 0, 0, 0, 0, 0, 0, 2, 4, 0, 0, 2, 0,
+  ]
+  const inputs: TilechainInput[] = columns.map((col) => ({ type: "drop", col }))
+  const result = playTurn(tileCore, tileMeta, {
+    seed: 285,
+    mode,
+    inputs,
+    durationMs: 45_000,
+  })
+  writeFixture("tilechain", mode.id, result, `tilechain/${mode.id}`)
+  const state = result.state as {
+    phase: string
+    dropsUsed: number
+    clearedTiles: number
+    crackedCleared: number
+    maxChain: number
+    chainPoints: number
+  }
+  if (
+    inputs.length !== 28 ||
+    state.phase !== "won" ||
+    state.dropsUsed !== 28 ||
+    state.clearedTiles !== 32 ||
+    state.crackedCleared !== 4 ||
+    state.maxChain !== 7 ||
+    state.chainPoints !== 3420 ||
+    result.score.value !== 3795
+  ) {
+    throw new Error(
+      `tilechain/skirmish fixture shape drifted: inputs=${inputs.length} phase=${state.phase} drops=${state.dropsUsed} cleared=${state.clearedTiles} cracked=${state.crackedCleared} maxChain=${state.maxChain} chainPoints=${state.chainPoints} score=${result.score.value}`,
+    )
+  }
+}
 
-function routerInputs(): RouterInput[] {
-  const first = routerGenerated.initialMasks.findIndex((mask) => routerPeriodOf(mask) > 1)
+{
+  const mode = tileMeta.modes.find((item) => item.id === "endless")!
+  const seed = 11
+  let state = tileCore.create(seed, mode)
+  const inputs: TilechainInput[] = []
+  for (let turn = 0; turn < 200 && state.phase === "playing"; turn += 1) {
+    let placed = false
+    for (let offset = 0; offset < 7; offset += 1) {
+      const input: TilechainInput = { type: "drop", col: (turn + offset) % 7 }
+      const next = tileCore.step(state, [input], 0)
+      if (next !== state) {
+        inputs.push(input)
+        state = next
+        placed = true
+        break
+      }
+    }
+    if (!placed) break
+  }
+  const result = playTurn(tileCore, tileMeta, {
+    seed,
+    mode,
+    inputs,
+    durationMs: 45_000,
+  })
+  writeFixture("tilechain", mode.id, result, `tilechain/${mode.id}`)
+  if ((result.state as { phase: string }).phase !== "lost") {
+    throw new Error(`tilechain/endless fixture did not finish: ${(result.state as { phase: string }).phase}`)
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Circuit Router: restore every mode's reference spanning tree        */
+/* ------------------------------------------------------------------ */
+
+function routerInputs(seed: number, mode: Mode): { inputs: RouterInput[]; par: number } {
+  const generated = generateRouterBoard(seed, mode)
+  const first = generated.initialMasks.findIndex((mask) => routerPeriodOf(mask) > 1)
   if (first < 0) throw new Error("router fixture needs a rotatable tile")
   const inputs: RouterInput[] = [
-    { type: "rotate", x: first % routerGenerated.width, y: Math.floor(first / routerGenerated.width), dir: 1 },
-    { type: "rotate", x: first % routerGenerated.width, y: Math.floor(first / routerGenerated.width), dir: -1 },
+    {
+      type: "rotate",
+      x: first % generated.width,
+      y: Math.floor(first / generated.width),
+      dir: 1,
+    },
+    {
+      type: "rotate",
+      x: first % generated.width,
+      y: Math.floor(first / generated.width),
+      dir: -1,
+    },
   ]
 
-  for (let index = 0; index < routerGenerated.initialMasks.length; index += 1) {
-    const solved = routerGenerated.solvedMasks[index]!
-    const initial = routerGenerated.initialMasks[index]!
+  for (let index = 0; index < generated.initialMasks.length; index += 1) {
+    const solved = generated.solvedMasks[index]!
+    const initial = generated.initialMasks[index]!
     const period = routerPeriodOf(solved)
     if (period === 1) continue
     const offset = [0, 1, 2, 3].find((steps) => rotateRouterMask(solved, steps) === initial)
@@ -230,134 +378,183 @@ function routerInputs(): RouterInput[] {
     for (const dir of dirs) {
       inputs.push({
         type: "rotate",
-        x: index % routerGenerated.width,
-        y: Math.floor(index / routerGenerated.width),
+        x: index % generated.width,
+        y: Math.floor(index / generated.width),
         dir,
       })
     }
   }
 
-  return inputs
+  return { inputs, par: generated.par }
 }
 
-const routerScript = routerInputs()
-const router = playTurn(routerCore, routerMeta, {
-  seed: ROUTER_SEED,
-  mode: ROUTER_MODE,
-  inputs: routerScript,
-  durationMs: 60_000,
-})
+const ROUTER_SEED = 20260420
+for (const mode of routerMeta.modes) {
+  const { inputs, par } = routerInputs(ROUTER_SEED, mode)
+  const result = playTurn(routerCore, routerMeta, {
+    seed: ROUTER_SEED,
+    mode,
+    inputs,
+    durationMs: 60_000,
+  })
+  writeFixture("router", mode.id, result, `router/${mode.id}`)
+  const state = result.state as { par: number; phase: string; rotationsUsed: number }
+  if (mode.id === "easy" && (par !== 19 || state.phase !== "won" || state.rotationsUsed !== 21 || result.score.value !== 3076)) {
+    throw new Error(
+      `router/easy fixture shape drifted: par=${par} statePar=${state.par} inputs=${inputs.length} rotations=${state.rotationsUsed} phase=${state.phase} score=${result.score.value}`,
+    )
+  }
+  if (mode.id === "hard" && (par !== 34 || state.phase !== "won")) {
+    throw new Error(`router/hard fixture shape drifted: par=${par} phase=${state.phase}`)
+  }
+}
 
-/**
- * Crate Pusher fixture: 3-room easy run for seed 20260421 with one deliberate
- * walk detour (up then down) in room 1 followed by optimal play across all
- * three rooms.
- */
-const CRATES_MODE = crateMeta.modes.find((mode) => mode.id === "easy")!
+/* ------------------------------------------------------------------ */
+/* Crate Pusher: easy, hard, and endless (solve two rooms then trap)   */
+/* ------------------------------------------------------------------ */
+
 const CRATES_SEED = 20260421
-const cratesRoom1 = generateBoard(roomSeed(CRATES_SEED, 1), "easy")
-const cratesRoom2 = generateBoard(roomSeed(CRATES_SEED, 2), "easy")
-const cratesRoom3 = generateBoard(roomSeed(CRATES_SEED, 3), "easy")
-const cratesScript: CrateInput[] = [
-  { type: "move", dir: "up" },
-  { type: "move", dir: "down" },
-  ...cratesRoom1.optimalSolution,
-  ...cratesRoom2.optimalSolution,
-  ...cratesRoom3.optimalSolution,
-]
-const cratesExpectedScore =
-  roomScore("easy", 1, cratesRoom1.par, cratesRoom1.par + 2) +
-  roomScore("easy", 2, cratesRoom2.par, cratesRoom2.par) +
-  roomScore("easy", 3, cratesRoom3.par, cratesRoom3.par)
-const cratesExpectedMoves =
-  cratesRoom1.par + 2 + cratesRoom2.par + cratesRoom3.par
-const crates = playTurn(crateCore, crateMeta, {
-  seed: CRATES_SEED,
-  mode: CRATES_MODE,
-  inputs: cratesScript,
-  durationMs: 30_000,
-})
 
-if (!mines.verified.ok) throw new Error(`mineflag fixture failed: ${mines.verified.reason}`)
-if (!cycles.verified.ok) throw new Error(`light-cycles fixture failed: ${cycles.verified.reason}`)
-if (!merge.verified.ok) throw new Error(`mergegrid fixture failed: ${merge.verified.reason}`)
-if (!brickstorm.verified.ok) throw new Error(`brickstorm fixture failed: ${brickstorm.verified.reason}`)
-if (!lock.verified.ok) throw new Error(`lockstep fixture failed: ${lock.verified.reason}`)
-if (!code.verified.ok) throw new Error(`codebreaker fixture failed: ${code.verified.reason}`)
-if (!nonogram.verified.ok) throw new Error(`nonogram fixture failed: ${nonogram.verified.reason}`)
-if (!tilechain.verified.ok) throw new Error(`tilechain fixture failed: ${tilechain.verified.reason}`)
-if (!router.verified.ok) throw new Error(`router fixture failed: ${router.verified.reason}`)
-if (!crates.verified.ok) throw new Error(`crates fixture failed: ${crates.verified.reason}`)
-if (code.state.attemptsUsed !== 2 || code.score.value !== 900) {
-  throw new Error(
-    `codebreaker fixture shape drifted: attempts=${code.state.attemptsUsed} score=${code.score.value}`,
-  )
-}
-const nonogramChecks = nonogramScript.filter((input) => input.type === "check").length
-if (nonogramChecks !== 2 || nonogram.state.checksUsed !== 2 || nonogram.score.value !== 3400) {
-  throw new Error(
-    `nonogram fixture shape drifted: attempts=${nonogramChecks} checksUsed=${nonogram.state.checksUsed} score=${nonogram.score.value}`,
-  )
-}
-if (
-  tilechainScript.length !== 28 ||
-  tilechain.state.phase !== "won" ||
-  tilechain.state.dropsUsed !== 28 ||
-  tilechain.state.clearedTiles !== 32 ||
-  tilechain.state.crackedCleared !== 4 ||
-  tilechain.state.maxChain !== 7 ||
-  tilechain.state.chainPoints !== 3420 ||
-  tilechain.score.value !== 3795
-) {
-  throw new Error(
-    `tilechain fixture shape drifted: inputs=${tilechainScript.length} phase=${tilechain.state.phase} drops=${tilechain.state.dropsUsed} cleared=${tilechain.state.clearedTiles} cracked=${tilechain.state.crackedCleared} maxChain=${tilechain.state.maxChain} chainPoints=${tilechain.state.chainPoints} score=${tilechain.score.value}`,
-  )
-}
-if (
-  routerGenerated.par !== 19 ||
-  router.state.par !== 19 ||
-  routerScript.length !== 21 ||
-  router.state.rotationsUsed !== 21 ||
-  router.state.phase !== "won" ||
-  router.score.value !== 3076 ||
-  router.replay.gameVersion !== routerMeta.version
-) {
-  throw new Error(
-    `router fixture shape drifted: expected par=19 inputs=21 rotations=21 score=3076 version=${routerMeta.version}; got par=${routerGenerated.par} statePar=${router.state.par} inputs=${routerScript.length} rotations=${router.state.rotationsUsed} phase=${router.state.phase} score=${router.score.value} version=${router.replay.gameVersion}`,
-  )
-}
-if (
-  cratesScript.length !== cratesExpectedMoves ||
-  crates.replay.gameVersion !== "1.1.0" ||
-  cratesRoom1.par !== 21 ||
-  crates.state.phase !== "won" ||
-  crates.state.room !== 3 ||
-  crates.state.movesUsed !== cratesExpectedMoves ||
-  crates.score.value !== cratesExpectedScore
-) {
-  throw new Error(
-    `crates fixture shape drifted: inputs=${cratesScript.length} expected=${cratesExpectedMoves} version=${crates.replay.gameVersion} par=${cratesRoom1.par} phase=${crates.state.phase} room=${crates.state.room} moves=${crates.state.movesUsed} score=${crates.score.value} expectedScore=${cratesExpectedScore}`,
-  )
+{
+  const mode = crateMeta.modes.find((item) => item.id === "easy")!
+  const room1 = generateBoard(roomSeed(CRATES_SEED, 1), "easy")
+  const room2 = generateBoard(roomSeed(CRATES_SEED, 2), "easy")
+  const room3 = generateBoard(roomSeed(CRATES_SEED, 3), "easy")
+  const inputs: CrateInput[] = [
+    { type: "move", dir: "up" },
+    { type: "move", dir: "down" },
+    ...room1.optimalSolution,
+    ...room2.optimalSolution,
+    ...room3.optimalSolution,
+  ]
+  const expectedScore =
+    roomScore("easy", 1, room1.par, room1.par + 2) +
+    roomScore("easy", 2, room2.par, room2.par) +
+    roomScore("easy", 3, room3.par, room3.par)
+  const expectedMoves = room1.par + 2 + room2.par + room3.par
+  const result = playTurn(crateCore, crateMeta, {
+    seed: CRATES_SEED,
+    mode,
+    inputs,
+    durationMs: 30_000,
+  })
+  writeFixture("crates", mode.id, result, `crates/${mode.id}`)
+  const state = result.state as { phase: string; room: number; movesUsed: number }
+  if (
+    inputs.length !== expectedMoves ||
+    room1.par !== 21 ||
+    state.phase !== "won" ||
+    state.room !== 3 ||
+    state.movesUsed !== expectedMoves ||
+    result.score.value !== expectedScore
+  ) {
+    throw new Error(
+      `crates/easy fixture shape drifted: inputs=${inputs.length} expected=${expectedMoves} par=${room1.par} phase=${state.phase} room=${state.room} moves=${state.movesUsed} score=${result.score.value} expectedScore=${expectedScore}`,
+    )
+  }
 }
 
-writeFileSync(path.join(root, "games/mineflag/replay.json"), `${JSON.stringify(mines.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/light-cycles/replay.json"), `${JSON.stringify(cycles.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/mergegrid/replay.json"), `${JSON.stringify(merge.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/brickstorm/replay.json"), `${JSON.stringify(brickstorm.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/lockstep/replay.json"), `${JSON.stringify(lock.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/codebreaker/replay.json"), `${JSON.stringify(code.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/nonogram/replay.json"), `${JSON.stringify(nonogram.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/tilechain/replay.json"), `${JSON.stringify(tilechain.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/router/replay.json"), `${JSON.stringify(router.replay, null, 2)}\n`)
-writeFileSync(path.join(root, "games/crates/replay.json"), `${JSON.stringify(crates.replay, null, 2)}\n`)
+{
+  const mode = crateMeta.modes.find((item) => item.id === "hard")!
+  const inputs: CrateInput[] = []
+  for (let room = 1; room <= 3; room += 1) {
+    const board = generateBoard(roomSeed(CRATES_SEED, room), "hard")
+    inputs.push(...board.optimalSolution)
+  }
+  const result = playTurn(crateCore, crateMeta, {
+    seed: CRATES_SEED,
+    mode,
+    inputs,
+    durationMs: 30_000,
+  })
+  writeFixture("crates", mode.id, result, `crates/${mode.id}`)
+  const state = result.state as { phase: string; room: number }
+  if (state.phase !== "won" || state.room !== 3) {
+    throw new Error(`crates/hard fixture shape drifted: phase=${state.phase} room=${state.room}`)
+  }
+}
 
-console.log(`mineflag: ${mines.state.phase} score=${mines.score.value} verified=${mines.verified.ok}`)
-console.log(`light-cycles: ${cycles.state.phase} score=${cycles.score.value} verified=${cycles.verified.ok}`)
-console.log(`mergegrid: ${merge.state.phase} score=${merge.score.value} verified=${merge.verified.ok}`)
-console.log(`brickstorm: ${brickstorm.state.phase} score=${brickstorm.score.value} verified=${brickstorm.verified.ok}`)
-console.log(`lockstep: ${lock.state.phase} score=${lock.score.value} verified=${lock.verified.ok}`)
-console.log(`codebreaker: ${code.state.phase} score=${code.score.value} verified=${code.verified.ok}`)
-console.log(`nonogram: ${nonogram.state.phase} score=${nonogram.score.value} verified=${nonogram.verified.ok}`)
-console.log(`tilechain: ${tilechain.state.phase} score=${tilechain.score.value} verified=${tilechain.verified.ok}`)
-console.log(`router: ${router.state.phase} score=${router.score.value} verified=${router.verified.ok}`)
-console.log(`crates: ${crates.state.phase} score=${crates.score.value} verified=${crates.verified.ok}`)
+{
+  const mode = crateMeta.modes.find((item) => item.id === "endless")!
+  let state = crateCore.create(CRATES_SEED, mode)
+  const inputs: CrateInput[] = []
+  for (let room = 1; room <= 2; room += 1) {
+    const board = generateBoard(roomSeed(CRATES_SEED, room), boardModeFor(mode.id as CrateModeId, room))
+    for (const input of board.optimalSolution) {
+      inputs.push(input)
+      state = crateCore.step(state, [input], 0)
+    }
+  }
+  const key = (candidate: CrateState): string =>
+    `${candidate.phase}:${candidate.room}:${candidate.operator}:${[...candidate.crates]
+      .sort((a, b) => a - b)
+      .join(",")}`
+  const seen = new Set<string>([key(state)])
+  const queue: Array<{ state: CrateState; path: CrateInput[] }> = [{ state, path: [] }]
+  let trap: CrateInput[] | undefined
+  while (queue.length > 0 && seen.size < 50_000 && !trap) {
+    const current = queue.shift()!
+    for (const dir of CRATE_DIRS) {
+      const input: CrateInput = { type: "move", dir }
+      const next = crateCore.step(current.state, [input], 0)
+      if (next === current.state) continue
+      if (next.phase !== "playing") {
+        trap = [...current.path, input]
+        break
+      }
+      const nextKey = key(next)
+      if (seen.has(nextKey)) continue
+      seen.add(nextKey)
+      queue.push({ state: next, path: [...current.path, input] })
+    }
+  }
+  if (!trap) throw new Error("crates/endless: could not find a deterministic corner-trap line")
+  inputs.push(...trap)
+  const result = playTurn(crateCore, crateMeta, {
+    seed: CRATES_SEED,
+    mode,
+    inputs,
+    durationMs: 30_000,
+  })
+  writeFixture("crates", mode.id, result, `crates/${mode.id}`)
+  const finalState = result.state as { phase: string; lossReason: string }
+  if (finalState.phase !== "lost" || finalState.lossReason !== "stuck") {
+    throw new Error(
+      `crates/endless fixture shape drifted: phase=${finalState.phase} reason=${finalState.lossReason}`,
+    )
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Coverage assertion: every ranked mode has a fixture                 */
+/* ------------------------------------------------------------------ */
+
+const expected = new Map<string, string[]>()
+for (const meta of [
+  brickstormMeta,
+  codeMeta,
+  crateMeta,
+  cyclesMeta,
+  lockMeta,
+  mergeMeta,
+  minesMeta,
+  nonogramMeta,
+  routerMeta,
+  tileMeta,
+]) {
+  expected.set(
+    meta.id,
+    meta.modes.filter((mode) => mode.ranked !== false).map((mode) => mode.id),
+  )
+}
+
+for (const [gameId, modeIds] of expected) {
+  for (const modeId of modeIds) {
+    if (!written.some((line) => line.startsWith(`${gameId}/${modeId}:`))) {
+      throw new Error(`fixtures: missing ranked mode ${gameId}/${modeId}`)
+    }
+  }
+}
+
+for (const line of written) console.log(line)
+console.log(`Wrote ${written.length} fixtures.`)

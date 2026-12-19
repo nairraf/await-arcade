@@ -32,6 +32,8 @@
     "scripts/**/*.ts",
     "apps/**/*.ts",
     "apps/**/*.tsx",
+    "e2e/**/*.ts",
+    "playwright.config.ts",
     "vite.aliases.ts"
   ],
   "exclude": ["**/dist", "**/node_modules", "packages/host-opencode"]
