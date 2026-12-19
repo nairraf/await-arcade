@@ -15,6 +15,7 @@ import type {
   SubmitResult,
 } from "@await-arcade/contract"
 import { createRunner, el, ensureStyle, type GameRunner } from "@await-arcade/framework"
+import { createSelect } from "./select"
 import { openAuthModal } from "./auth-modal"
 import { type BoardsState, renderBoardsView } from "./boards-view"
 import { formatDailyScore, formatDuration, formatScore, isBetter, scoreLabel } from "./format"
@@ -719,54 +720,49 @@ export function createArcade(options: ArcadeOptions): Arcade {
       const groups = modeGroups(entry)
       const currentGroup = mode.group ?? mode.id
       const currentVariant = mode.variant ?? variants[0]!.id
+      let groupValue = currentGroup
+      let variantValue = currentVariant
 
-      const groupSelect = el("select", "arcade-select")
-      groupSelect.setAttribute("aria-label", "Difficulty")
-      for (const group of groups) {
-        const option = el("option", "", group.title)
-        option.value = group.key
-        groupSelect.append(option)
-      }
-      groupSelect.value = currentGroup
-      groupSelect.disabled = Boolean(daily) || Boolean(ghost)
-
-      const variantSelect = el("select", "arcade-select")
-      variantSelect.setAttribute("aria-label", "Board type")
-      for (const variant of variants) {
-        const option = el("option", "", variant.title)
-        option.value = variant.id
-        variantSelect.append(option)
-      }
-      variantSelect.value = currentVariant
-      variantSelect.disabled = Boolean(daily) || Boolean(ghost)
-
-      groupSelect.addEventListener("change", () => {
-        const next = modeInGroup(entry, groupSelect.value, variantSelect.value)
-        if (next) chooseMode(next.id)
+      const groupSelect = createSelect({
+        label: "Difficulty",
+        options: groups.map((group) => ({ value: group.key, label: group.title })),
+        value: currentGroup,
+        onChange: (value) => {
+          groupValue = value
+          const next = modeInGroup(entry, groupValue, variantValue)
+          if (next) chooseMode(next.id)
+        },
       })
-      variantSelect.addEventListener("change", () => {
-        const next = modeInGroup(entry, groupSelect.value, variantSelect.value)
-        if (next) chooseMode(next.id)
+      const variantSelect = createSelect({
+        label: "Board type",
+        options: variants.map((variant) => ({ value: variant.id, label: variant.title })),
+        value: currentVariant,
+        onChange: (value) => {
+          variantValue = value
+          const next = modeInGroup(entry, groupValue, variantValue)
+          if (next) chooseMode(next.id)
+        },
       })
+      if (daily || ghost) {
+        groupSelect.setDisabled(true)
+        variantSelect.setDisabled(true)
+      }
 
       modeHint = el(
         "div",
         "arcade-mode-hint",
         variants.find((variant) => variant.id === currentVariant)?.description ?? "",
       )
-      actions.append(groupSelect, variantSelect)
+      actions.append(groupSelect.root, variantSelect.root)
     } else {
-      const modeSelect = el("select", "arcade-select")
-      modeSelect.setAttribute("aria-label", "Mode")
-      for (const item of entry.meta.modes) {
-        const option = el("option", "", item.title)
-        option.value = item.id
-        modeSelect.append(option)
-      }
-      modeSelect.value = mode.id
-      modeSelect.disabled = Boolean(daily) || Boolean(ghost)
-      modeSelect.addEventListener("change", () => chooseMode(modeSelect.value))
-      actions.append(modeSelect)
+      const modeSelect = createSelect({
+        label: "Mode",
+        options: entry.meta.modes.map((item) => ({ value: item.id, label: item.title })),
+        value: mode.id,
+        onChange: chooseMode,
+      })
+      if (daily || ghost) modeSelect.setDisabled(true)
+      actions.append(modeSelect.root)
     }
 
     const pause = el("button", "arcade-btn", "Pause")

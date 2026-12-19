@@ -6,6 +6,7 @@ import type {
   Mode,
 } from "@await-arcade/contract"
 import { el } from "@await-arcade/framework"
+import { createSelect } from "./select"
 import { formatBoardScore, formatDailyScore, scoreLabel } from "./format"
 import { rankingHint } from "./ranking"
 import { applyRank, errorMessage, renderBoardRow, xpSummaryNote } from "./ui"
@@ -143,21 +144,21 @@ export async function renderBoardsView(options: ShowBoardsOptions): Promise<void
   }
 
   const controls = el("div", "arcade-boards-controls")
-  const gameSelect = el("select", "arcade-select")
-  gameSelect.setAttribute("aria-label", "Game")
-  for (const candidate of games) {
-    const option = el("option", "", candidate.meta.title)
-    option.value = candidate.meta.id
-    gameSelect.append(option)
-  }
-  gameSelect.value = entry.meta.id
-  gameSelect.disabled = Boolean(daily)
-  gameSelect.addEventListener("change", () => {
-    const next = games.find((candidate) => candidate.meta.id === gameSelect.value)
-    const nextRanked = next?.meta.modes.filter((candidate) => candidate.ranked !== false)
-    const nextModeId = (nextRanked && nextRanked.length > 0 ? nextRanked[0] : next?.meta.modes[0])?.id
-    onNavigate(gameSelect.value, nextModeId)
+  const gameSelect = createSelect({
+    label: "Game",
+    options: games.map((candidate) => ({
+      value: candidate.meta.id,
+      label: candidate.meta.title,
+    })),
+    value: entry.meta.id,
+    onChange: (value) => {
+      const next = games.find((candidate) => candidate.meta.id === value)
+      const nextRanked = next?.meta.modes.filter((candidate) => candidate.ranked !== false)
+      const nextModeId = (nextRanked && nextRanked.length > 0 ? nextRanked[0] : next?.meta.modes[0])?.id
+      onNavigate(value, nextModeId)
+    },
   })
+  if (daily) gameSelect.setDisabled(true)
 
   const variants = entry.meta.variants ?? []
   let modeHint: HTMLElement | undefined
@@ -172,63 +173,64 @@ export async function renderBoardsView(options: ShowBoardsOptions): Promise<void
     }
     const currentGroup = mode.group ?? mode.id
     const currentVariant = mode.variant ?? variants[0]!.id
+    let groupValue = currentGroup
+    let variantValue = currentVariant
 
-    const groupSelect = el("select", "arcade-select")
-    groupSelect.setAttribute("aria-label", "Difficulty")
-    for (const [key, list] of groups) {
-      const primary =
-        list.find((candidate) => candidate.variant === variants[0]?.id) ?? list[0]!
-      const option = el("option", "", primary.title)
-      option.value = key
-      groupSelect.append(option)
+    const groupSelect = createSelect({
+      label: "Difficulty",
+      options: [...groups].map(([key, list]) => {
+        const primary =
+          list.find((candidate) => candidate.variant === variants[0]?.id) ?? list[0]!
+        return { value: key, label: primary.title }
+      }),
+      value: currentGroup,
+      onChange: (value) => {
+        groupValue = value
+        choose(variantValue)
+      },
+    })
+    const variantSelect = createSelect({
+      label: "Board type",
+      options: variants.map((variant) => ({ value: variant.id, label: variant.title })),
+      value: currentVariant,
+      onChange: (value) => {
+        variantValue = value
+        choose(variantValue)
+      },
+    })
+    if (daily) {
+      groupSelect.setDisabled(true)
+      variantSelect.setDisabled(true)
     }
-    groupSelect.value = currentGroup
-    groupSelect.disabled = Boolean(daily)
 
-    const variantSelect = el("select", "arcade-select")
-    variantSelect.setAttribute("aria-label", "Board type")
-    for (const variant of variants) {
-      const option = el("option", "", variant.title)
-      option.value = variant.id
-      variantSelect.append(option)
-    }
-    variantSelect.value = currentVariant
-    variantSelect.disabled = Boolean(daily)
-
-    const choose = (groupKey: string, variantId: string): void => {
-      const list = groups.get(groupKey) ?? []
+    function choose(variantId: string): void {
+      const list = groups.get(groupValue) ?? []
       const next =
         list.find((candidate) => (candidate.variant ?? variants[0]!.id) === variantId) ??
         list[0]
       if (next) onNavigate(entry.meta.id, next.id, daily)
     }
-    groupSelect.addEventListener("change", () => {
-      choose(groupSelect.value, variantSelect.value)
-    })
-    variantSelect.addEventListener("change", () => {
-      choose(groupSelect.value, variantSelect.value)
-    })
 
     modeHint = el(
       "div",
       "arcade-mode-hint",
       variants.find((variant) => variant.id === currentVariant)?.description ?? "",
     )
-    controls.append(gameSelect, groupSelect, variantSelect)
+    controls.append(gameSelect.root, groupSelect.root, variantSelect.root)
   } else {
-    const modeSelect = el("select", "arcade-select")
-    modeSelect.setAttribute("aria-label", "Mode")
-    for (const candidate of availableModes) {
-      const option = el("option", "", candidate.title)
-      option.value = candidate.id
-      modeSelect.append(option)
-    }
-    modeSelect.value = mode.id
-    modeSelect.disabled = Boolean(daily)
-    modeSelect.addEventListener("change", () => {
-      onNavigate(entry.meta.id, modeSelect.value)
+    const modeSelect = createSelect({
+      label: "Mode",
+      options: availableModes.map((candidate) => ({
+        value: candidate.id,
+        label: candidate.title,
+      })),
+      value: mode.id,
+      onChange: (value) => {
+        onNavigate(entry.meta.id, value)
+      },
     })
-    controls.append(gameSelect, modeSelect)
+    if (daily) modeSelect.setDisabled(true)
+    controls.append(gameSelect.root, modeSelect.root)
   }
 
   const play = el(
