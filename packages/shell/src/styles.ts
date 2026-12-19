@@ -460,6 +460,7 @@ export const styles = `
 
 .arcade-btn:focus-visible,
 .arcade-select:focus-visible,
+.arcade-select-option:focus-visible,
 .arcade-card:focus-visible {
   outline: 2px solid var(--arcade-accent);
   outline-offset: 2px;
@@ -627,20 +628,97 @@ export const styles = `
   flex-wrap: wrap;
 }
 
+.arcade-select-wrap {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .arcade-select {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   min-height: 32px;
-  padding: 6px 30px 6px 10px;
+  padding: 6px 10px;
   border: 1px solid var(--arcade-line-strong);
   border-radius: 8px;
-  background:
-    linear-gradient(45deg, transparent 50%, var(--arcade-muted) 50%) calc(100% - 14px) 14px / 5px 5px no-repeat,
-    linear-gradient(135deg, var(--arcade-muted) 50%, transparent 50%) calc(100% - 9px) 14px / 5px 5px no-repeat,
-    color-mix(in srgb, var(--arcade-fg) 6%, transparent);
+  background: color-mix(in srgb, var(--arcade-fg) 6%, transparent);
   color: var(--arcade-fg);
   font: inherit;
   font-size: 11px;
   cursor: pointer;
+}
+
+.arcade-select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.arcade-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arcade-select-chevron {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--arcade-muted);
+}
+
+.arcade-select-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 100%;
+  max-width: min(320px, 80vw);
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--arcade-line-strong);
+  border-radius: 8px;
+  background: var(--arcade-panel-2);
+  box-shadow: 0 12px 28px var(--arcade-shadow);
+}
+
+.arcade-select-menu[hidden] {
+  display: none;
+}
+
+.arcade-select-option {
+  appearance: none;
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--arcade-fg);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.arcade-select-option:hover,
+.arcade-select-option.arcade-select-active {
+  background: color-mix(in srgb, var(--arcade-fg) 10%, transparent);
+}
+
+.arcade-select-option[aria-selected="true"] {
+  color: var(--arcade-accent);
 }
 
 .arcade-input {
@@ -1495,8 +1573,13 @@ export const styles = `
     width: 100%;
   }
 
-  .arcade-select {
+  .arcade-select-wrap {
     flex: 1;
+    min-width: 0;
+  }
+
+  .arcade-select {
+    width: 100%;
   }
 
   .arcade-card-desc {

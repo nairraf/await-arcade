@@ -20,12 +20,29 @@ async function waitForFreshGame(page: Page): Promise<void> {
   await expect(page.locator(".arcade-empty")).toHaveCount(0)
 }
 
+async function selectValue(select: Locator): Promise<string> {
+  return (await select.getAttribute("data-value")) ?? ""
+}
+
+async function selectValues(select: Locator): Promise<string[]> {
+  return select
+    .locator("xpath=..")
+    .locator('[role="option"]')
+    .evaluateAll((options) =>
+      options.map((option) => (option as HTMLElement).dataset.value ?? ""),
+    )
+}
+
 async function changeGameSelect(page: Page, select: Locator, value: string): Promise<void> {
-  if ((await select.inputValue()) === value) return
+  if ((await selectValue(select)) === value) return
   await page.evaluate(() => {
     document.querySelector(".arcade-game")?.setAttribute("data-qa-stale", "1")
   })
-  await select.selectOption(value)
+  await select.click()
+  await select
+    .locator("xpath=..")
+    .locator(`[role="option"][data-value="${value}"]`)
+    .click()
   await page.waitForFunction(
     () => !document.querySelector(".arcade-game[data-qa-stale='1']"),
   )
@@ -83,24 +100,20 @@ test("every cartridge and mode boots, accepts input, pauses, and returns to the 
     await card.locator(".arcade-card-actions button", { hasText: "Play" }).click()
     await expect(page.locator(".arcade-game .arcade-cartridge-title")).toHaveText(title)
 
-    const modeSelect = page.locator('.arcade-game-actions select[aria-label="Mode"]')
-    const difficultySelect = page.locator('.arcade-game-actions select[aria-label="Difficulty"]')
-    const variantSelect = page.locator('.arcade-game-actions select[aria-label="Board type"]')
+    const modeSelect = page.locator('.arcade-game-actions button[aria-label="Mode"]')
+    const difficultySelect = page.locator('.arcade-game-actions button[aria-label="Difficulty"]')
+    const variantSelect = page.locator('.arcade-game-actions button[aria-label="Board type"]')
 
     if (await difficultySelect.count()) {
-      const groups = await difficultySelect.locator("option").evaluateAll((options) =>
-        options.map((option) => (option as HTMLOptionElement).value),
-      )
-      const variants = await variantSelect.locator("option").evaluateAll((options) =>
-        options.map((option) => (option as HTMLOptionElement).value),
-      )
+      const groups = await selectValues(difficultySelect)
+      const variants = await selectValues(variantSelect)
       for (const group of groups) {
         for (const variant of variants) {
-          const currentGroup = await difficultySelect.inputValue()
-          const currentVariant = await variantSelect.inputValue()
+          const currentGroup = await selectValue(difficultySelect)
+          const currentVariant = await selectValue(variantSelect)
           if (currentGroup !== group || currentVariant !== variant) {
             await changeGameSelect(page, difficultySelect, group)
-            if ((await variantSelect.inputValue()) !== variant) {
+            if ((await selectValue(variantSelect)) !== variant) {
               await changeGameSelect(page, variantSelect, variant)
             }
           }
@@ -108,9 +121,7 @@ test("every cartridge and mode boots, accepts input, pauses, and returns to the 
         }
       }
     } else {
-      const modes = await modeSelect.locator("option").evaluateAll((options) =>
-        options.map((option) => (option as HTMLOptionElement).value),
-      )
+      const modes = await selectValues(modeSelect)
       for (const mode of modes) {
         await changeGameSelect(page, modeSelect, mode)
         await exerciseActiveGame(page, title, mode)

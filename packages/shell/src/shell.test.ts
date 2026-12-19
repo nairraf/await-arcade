@@ -126,7 +126,11 @@ function gameAction(root: HTMLElement, label: string): HTMLButtonElement {
 }
 
 function pauseButton(root: HTMLElement): HTMLButtonElement {
-  return root.querySelector<HTMLButtonElement>(".arcade-game-actions button")!
+  const button = [...root.querySelectorAll<HTMLButtonElement>(".arcade-game-actions button")].find(
+    (candidate) => /^(Pause|Resume|Results)$/.test(candidate.textContent ?? ""),
+  )
+  expect(button, "Pause/Resume button").toBeDefined()
+  return button!
 }
 
 afterEach(() => {
