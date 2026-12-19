@@ -15,12 +15,13 @@
 - [ ] `core.ts` is pure and deterministic.
 - [ ] No `Math.random`, `Date.now`, `window`, `document`, `fetch` in core.
 - [ ] Tests cover determinism, win, and loss.
-- [ ] `replay.json` fixture verifies (if stable).
+- [ ] A `fixtures/<mode>.json` replay verifies for every ranked mode.
+- [ ] `qa/bot.ts` provides a deterministic QA policy for every ranked mode.
 - [ ] `meta.version` bumped if rules/scoring changed.
 - [ ] Keyboard playable, pause, mute, reduced motion.
 - [ ] Original or CC0/CC-BY assets; `LICENSES.md` if needed.
 - [ ] Trademark-safe name/art.
-- [ ] `npm run check` passes.
+- [ ] `npm run check` and `npm run qa` pass.
 
 ## Notes for reviewers
 

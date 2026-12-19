@@ -36,13 +36,16 @@ The server imports `core.ts`, never `view.ts`.
    fixed tick (realtime games).
 4. **Implement `view.ts`.** DOM for board games, canvas for action games.
    Dispatch inputs through `ctx.dispatch`; never mutate game state directly.
-5. **Write tests.** At minimum: determinism, win path, loss path, and replay
-   verification. Add a `replay.json` fixture when the game is stable. The
-   generic cartridge contract suite (`packages/shell/src/contract.test.ts`)
-   automatically covers every registered game's metadata, deterministic
-   creation, live score bounds, fixture verification, and shell/server registry
-   parity — your own tests still own the rules, edge cases, and difficulty
-   measurement.
+5. **Write tests and a QA policy.** At minimum: determinism, win path, loss
+   path, and replay verification. Add `qa/bot.ts` with at least one
+   deterministic policy per ranked mode (a seeded random-legal policy is a fine
+   start; the template includes one), and add a verified replay fixture at
+   `fixtures/<mode>.json` for every ranked mode when the game is stable. The
+   generic cartridge suites (`contract.test.ts`, `cartridge-fuzz.test.ts`,
+   `cartridge-bots.test.ts`) automatically cover metadata, deterministic
+   creation, live score bounds, per-mode fixture verification, seeded fuzz
+   walks, QA-policy determinism, and shell/server registry parity — your own
+   tests still own the rules, edge cases, and difficulty measurement.
 6. **Register it.**
    ```sh
    npm run aa -- sync
@@ -50,14 +53,16 @@ The server imports `core.ts`, never `view.ts`.
 7. **Check it.**
    ```sh
    npm run check
+   npm run qa        # adds the Playwright registry smoke when available
    ```
 8. **Open a PR** using `.github/PULL_REQUEST_TEMPLATE.md`.
 
 ## Definition of done
 
-- `npm run check` passes.
-- The generic cartridge contract suite passes for the new game, and a
-  `replay.json` fixture verifies.
+- `npm run check` and `npm run qa` pass.
+- The generic cartridge contract suites pass for the new game, `qa/bot.ts`
+  provides a deterministic policy for every ranked mode, and a
+  `fixtures/<mode>.json` replay verifies for every ranked mode.
 - `core.ts` has no `Math.random`, `Date.now`, `performance.now`, `window`,
   `document`, `fetch`, `localStorage`, `eval`, or `new Function`.
 - Same seed + same inputs produce the same serialized state on Node and in a

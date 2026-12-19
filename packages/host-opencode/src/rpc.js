@@ -111,6 +111,7 @@ export const Api = define({
       output: { type: "object", additionalProperties: true },
     },
     status: {
+      input: { type: "object", properties: {}, additionalProperties: false },
       output: { type: "object", additionalProperties: true },
     },
     authStatus: {

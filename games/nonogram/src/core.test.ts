@@ -29,7 +29,7 @@ import {
   specFor,
 } from "./generate"
 import { meta } from "./meta"
-import fixture from "../replay.json"
+import fixture from "../fixtures/hard.json"
 
 const easy = meta.modes.find((mode) => mode.id === "easy")!
 const hard = meta.modes.find((mode) => mode.id === "hard")!

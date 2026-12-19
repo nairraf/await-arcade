@@ -13,6 +13,7 @@ const shellDir = path.join(root, "packages/shell/src")
 const serverDir = path.join(root, "packages/server/src")
 const shellRegistry = path.join(shellDir, "registry.generated.ts")
 const serverRegistry = path.join(serverDir, "registry.generated.ts")
+const qaRegistry = path.join(shellDir, "qa.registry.generated.ts")
 const templateDir = path.join(root, "skills/await-arcade-game/templates/game")
 
 interface GameConfig {
@@ -20,6 +21,7 @@ interface GameConfig {
   readonly metaPath: string
   readonly core: string
   readonly view: string
+  readonly qa: string
 }
 
 interface FoundGame {
@@ -84,11 +86,19 @@ async function sync(): Promise<void> {
   const shellEntries: string[] = []
   const serverImports: string[] = []
   const serverEntries: string[] = []
+  const qaImports: string[] = []
+  const qaEntries: string[] = []
 
   games.forEach((game, index) => {
     const metaFile = resolveModule(game.dir, game.config.metaPath)
     const coreFile = resolveModule(game.dir, game.config.core)
     const viewFile = resolveModule(game.dir, game.config.view)
+    if (!game.config.qa) {
+      throw new Error(
+        `${game.config.meta.id}: arcade.config.ts must declare qa: "./qa/bot"`,
+      )
+    }
+    const qaFile = resolveModule(game.dir, game.config.qa)
 
     shellImports.push(
       `import { core as core${index} } from "${importPath(shellDir, coreFile)}"`,
@@ -102,6 +112,12 @@ async function sync(): Promise<void> {
       `import { meta as meta${index} } from "${importPath(serverDir, metaFile)}"`,
     )
     serverEntries.push(`  [meta${index}.id]: { meta: meta${index}, core: core${index} },`)
+
+    qaImports.push(
+      `import { meta as meta${index} } from "${importPath(shellDir, metaFile)}"`,
+      `import { policies as policies${index} } from "${importPath(shellDir, qaFile)}"`,
+    )
+    qaEntries.push(`  [meta${index}.id]: policies${index},`)
   })
 
   const shell = [
@@ -126,8 +142,20 @@ async function sync(): Promise<void> {
     "",
   ].join("\n")
 
+  const qa = [
+    header(),
+    'import type { QaPoliciesFactory } from "@await-arcade/framework"',
+    ...qaImports,
+    "",
+    "export const qaPolicies: Record<string, QaPoliciesFactory> = {",
+    ...qaEntries,
+    "}",
+    "",
+  ].join("\n")
+
   writeFileSync(shellRegistry, shell)
   writeFileSync(serverRegistry, server)
+  writeFileSync(qaRegistry, qa)
 
   console.log(`Synced ${games.length} game${games.length === 1 ? "" : "s"}:`)
   for (const game of games) {
@@ -264,16 +292,48 @@ async function check(): Promise<void> {
       }
     }
 
-    const fixture = path.join(game.dir, "replay.json")
-    if (existsSync(fixture)) {
+    try {
+      resolveModule(game.dir, game.config.qa)
+    } catch {
+      errors.push(
+        `${game.config.meta.id}: missing QA policy module (declare qa in arcade.config.ts)`,
+      )
+    }
+
+    const fixturesDir = path.join(game.dir, "fixtures")
+    const rankedModes = game.config.meta.modes
+      .filter((mode) => mode.ranked !== false)
+      .map((mode) => mode.id)
+
+    for (const modeId of rankedModes) {
+      if (!existsSync(path.join(fixturesDir, `${modeId}.json`))) {
+        errors.push(`${game.config.meta.id}: missing replay fixture for ranked mode ${modeId}`)
+      }
+    }
+
+    const files = existsSync(fixturesDir)
+      ? readdirSync(fixturesDir)
+          .filter((name) => name.endsWith(".json"))
+          .sort()
+      : []
+
+    for (const file of files) {
+      const fixture = path.join(fixturesDir, file)
       const replay = JSON.parse(readFileSync(fixture, "utf8")) as Replay
       const entry = verifiers[replay.gameId]
       if (!entry) {
         errors.push(`${game.config.meta.id}: replay references unknown game ${replay.gameId}`)
+      } else if (replay.gameId !== game.config.meta.id) {
+        errors.push(`${game.config.meta.id}: fixture ${file} belongs to ${replay.gameId}`)
+      } else if (replay.modeId !== file.slice(0, -".json".length)) {
+        errors.push(`${game.config.meta.id}: fixture ${file} is for mode ${replay.modeId}`)
       } else {
         const result = verifyReplay(entry.core, entry.meta, replay)
-        if (!result.ok) errors.push(`${game.config.meta.id}: fixture failed verification: ${result.reason}`)
-        else fixtures.push(`${game.config.meta.id}: fixture ok (${result.score?.value})`)
+        if (!result.ok) {
+          errors.push(`${game.config.meta.id}/${replay.modeId}: fixture failed verification: ${result.reason}`)
+        } else {
+          fixtures.push(`${game.config.meta.id}/${replay.modeId}: fixture ok (${result.score?.value})`)
+        }
       }
     }
   }

@@ -2,44 +2,76 @@
 
 ## OpenCode Desktop
 
-Model: a plugin package with a **server part** and a **GUI part**.
+Model: a plugin package with a **server part** and a **Psychoscript GUI part**.
 
 - `server.js` exports `{ id, setup }`; the id is `await-arcade`.
-- `gui-experimental.cjs` is a prebuilt CommonJS bundle from
-  `@opencode/plugin/gui/vite`.
-- The GUI runs in every desktop window. It registers a `Panel`, a `Command`, and
-  a `TitlebarItem`.
-- Host modules are provided at runtime: `solid-js`, `@opencode/plugin/gui`,
-  `@opencode/plugin/rpc`, `effect`, `@opencode/client`.
-- The bundle must be a single CJS file; dynamic imports are inlined. This is why
-  the game registry is generated at build time.
-- The GUI API is experimental. Pin `@opencode/plugin` (the scaffold uses
-  `2.2.5`) and rebuild after upgrades.
-- **Registry item ids are global, so namespace them per build.** The host "keeps
-  the pill's element while the id stays"; a release and a dev build installed
-  side by side that both register a `TitlebarItem` with id `main` share one pill
-  and keep whichever label painted first. Register the pill under the plugin id
-  (`await-arcade` / `await-arcade-dev`) so each build owns its element — the panel
-  tab is keyed per plugin already, which is why only the pill looked wrong.
+- `package.json` maps `"."` to `./dist/server.js` and `"./gui-experimental"` to
+  `./gui/plugin.toml`. Put `plugin.toml` only in `gui/`, never at the package
+  root, so OpenCode does not load the same plugin twice.
+- The GUI plugin is a folder (`gui/`) containing `plugin.toml`, the bundled
+  window-half entry `init.js`, and the generated `embed-html.js` helper. It
+  targets contract `1.22` and pins `@opencode/plugin` `2.6.4`. OpenCode 2.6.4+
+  ignores legacy Electron `.cjs` GUI bundles; the build deletes any stale
+  `gui-experimental.cjs`.
+- Capabilities are `["embeds", "server-rpc"]`. The window half uses
+  `Embeds.CreateAsync({ html })` to mount the shared shell inside an isolated
+  private embed, `Server.RpcAsync(apiId, method, input, { server: "local" })`
+  to call the local background server, `Store.Value("storage", {})` for shell
+  persistence (declared as a `[[stores]]` global `storage` store), `Sessions`
+  for agent-attention tracking, `System.OpenExternal`/`System.CopyText` for
+  browser and clipboard actions, and `Layout` `PanelState`/`OpenPanel`/
+  `HidePanel` for the pinned tab and titlebar toggle.
+- `Embeds.CreateAsync` injects inline HTML into an isolated `about:blank`
+  document, so `localStorage` is unavailable and opaque. The window half sends a
+  `host:init` bridge message with the persisted storage snapshot immediately
+  after creating the embed (and again on `ready` / `embed:hello`); the embed
+  buffers outbound messages until `window.opencode.postMessage` exists, hydrates
+  storage before mounting the shell, and mirrors writes back over the bridge.
+  Only RPC calls, storage writes, attention pushes, and external-link/clipboard
+  actions cross the bridge; gameplay runs entirely in the embed.
+- Attention uses `Sessions.Changed` + `Sessions.RoutedChanged` (`session.status`
+  and `session.busy`) rather than raw server events, so permission prompts,
+  question prompts, subagents, and both local and remote sessions are covered
+  while tab switches reset the baseline silently.
+- **Registry item ids are global, so namespace them per build.** A release and a
+  dev build installed side by side must not share a `TitlebarItem` id; register
+  the pill under the plugin id (`await-arcade` / `await-arcade-dev`) so each
+  build owns its element. The panel tab is keyed per plugin already.
 - **`__ARCADE_DEV__` carries the dev identity.** `src/profile.js` reads it at
   compile time for the plugin id, display name, `open-dev` command and API id;
-  both `host-opencode` vite configs inject it from `ARCADE_DEV=1`. Dropping the
-  define makes `build:hosts:dev` produce a bundle that calls itself production,
-  which is why the identifier must never be treated as dead.
+  all three `packages/host-opencode` vite configs inject it from `ARCADE_DEV=1`.
+  Dropping the define makes `build:hosts:dev` produce a bundle that calls itself
+  production, which is why the identifier must never be treated as dead.
+- Generated outputs are gitignored: `packages/host-opencode/gui/` (prod) and
+  `packages/host-opencode/.dev/` (dev, with its own `package.json`, `server.js`,
+  and `gui/`). Symlinks inside `gui/` are forbidden because OpenCode drops
+  symlinks that escape the plugin root. Every generated file must stay under
+  the 2 MiB plugin file limit; `embed-html.js` holds the inline document under a
+  1.8 MiB build assertion.
+- Approval is tied to the SHA-256 hash of the plugin files. On OpenCode Desktop
+  2.6.4+, approve the plugin under **Settings > Extensions > Plugins** and use
+  **Reload** after rebuilding. `opencode-desktop --plugin-dir <folder>` skips
+  approval for rapid local iteration.
 
-Mounting the shell:
+Mounting the shell (in `src/embed/main.ts`):
 
-```tsx
-onMount(() => {
-  const arcade = createArcade({
-    root: mount,
+```ts
+host.onInit((storage) => {
+  host.hydrateStorage(storage)
+  createArcade({
+    root,
     games,
-    host: new LocalHost({ prefix: "opencode", name: "opencode" }),
-    injectStyles: false, // the host adds `styles` via ctx.add(Style, …)
+    host,
+    title: displayName,
+    injectStyles: true,
   })
-  onCleanup(() => arcade.destroy())
 })
 ```
+
+The embed document owns its own `<head>`, so `injectStyles: true` lets the
+shell inject its stylesheet. The embed entry also intercepts `target="_blank"`
+GitHub links and wraps `navigator.clipboard.writeText` so Device Flow works in
+the isolated context.
 
 Remote bests and the leaderboard are wired: `GameHost.loadBest` refreshes the
 cached best, `GameHost.board` feeds both the cartridge's Board overlay and the
@@ -101,7 +133,7 @@ Both host server halves use `@await-arcade/api-client`.
 
 ## Shared shell
 
-The shell is framework-free DOM and canvas. It mounts into any element. The
-OpenCode wrapper is Solid because the host requires Solid components; the shell
-itself stays independent. Both hosts use the same `games` registry and styles;
-each supplies its own `GameHost` proxy, with `LocalHost` as the fallback.
+The shell is framework-free DOM and canvas. It mounts into any element. Both
+hosts mount the same shell and `games` registry: OpenCode bundles it into the
+inline embed document, and Antigravity inlines it into its page. Each supplies
+its own `GameHost` proxy, with `LocalHost` as the fallback.

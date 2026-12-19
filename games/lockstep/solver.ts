@@ -44,7 +44,7 @@ function scoreState(state: LockstepState): number {
 /**
  * Dev-only harness, not part of the cartridge: a deterministic two-ply greedy
  * policy that can clear Skirmish. It backs both the unit tests and the
- * `replay.json` fixture so the committed replay and the tests exercise the same
+ * `fixtures/skirmish.json` so the committed replay and the tests exercise the same
  * policy. Never imported by `index.ts`.
  */
 export function greedySolve(seed: number, mode: Mode, maxTurns = 100): LockstepInput[] {

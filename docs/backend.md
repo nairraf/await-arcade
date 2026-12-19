@@ -274,7 +274,7 @@ A verified high-score run can be replayed as **unranked practice**:
   Legend 6,000, Arcade Immortal 10,000.
 - Medals are derived from the retained records: First Credit, Spark (100),
   Silver (500), Gold (1,500), House Legend (3,000), Daily Devotee (seven UTC
-  days), and Polymath (all four cartridges). Ghost practice never awards XP.
+  days), and Polymath (all cartridges). Ghost practice never awards XP.
 
 ## Cost
 
@@ -323,6 +323,22 @@ The script passes `--service-account`, so the revision runs as `arcade-api` with
   through the API. Terraform deploys the ruleset and release.
 - Budget alert at $5 (CAD). Per-player and per-IP limits are implemented; a
   cost soak and a budget-alert test remain.
+
+## Automated verification
+
+- `packages/server/src/server.test.ts` starts a real local HTTP server over the
+  in-memory store and fetches `/v1/runs`, `/v1/runs/:id/submit`, boards, daily
+  challenges, auth, CORS, and rate-limit paths. It covers replay verification,
+  score/rank derivation, malformed or oversized replays, wrong game/mode/seed,
+  expiry, daily anchors, and unranked losses.
+- `packages/api-client/src/client.test.ts` drives the generated client against
+  an in-process server; `session.test.ts` covers the offline submit queue and
+  retry/no-double-submit behavior.
+- The cartridge QA policies and registry smoke live in `npm run qa`; the
+  server HTTP tests stay in `npm run check`.
+- Not yet automated here: a FirestoreStore conformance run against the emulator,
+  an all-cartridge × all-ranked-mode submit matrix, a host-adapter-to-local-server
+  end-to-end test, and a deployed Cloud Run smoke check.
 
 ## What to build first
 

@@ -9,6 +9,8 @@ node_modules
 docs
 skills
 scripts
+packages/host-opencode/gui/
+packages/host-opencode/.dev/
 packages/host-opencode/gui-experimental.cjs
 packages/host-antigravity/app.js
 packages/host-antigravity/app.css

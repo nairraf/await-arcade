@@ -5,4 +5,5 @@ export default {
   metaPath: "./src/meta",
   core: "./src/core",
   view: "./src/view",
+  qa: "./qa/bot",
 }

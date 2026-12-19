@@ -86,6 +86,10 @@ and a titlebar pill. Restart OpenCode after installing or rebuilding:
 opencode service restart
 ```
 
+On OpenCode Desktop 2.6.4 or newer, approve the plugin under **Settings >
+Extensions > Plugins** (it requests `embeds` and `server-rpc`) and use
+**Reload** there after rebuilding.
+
 Sign in from the account panel. Each host keeps its own session, but both map to
 the same player.
 
@@ -138,7 +142,10 @@ games/my-game/
     view.ts            DOM or canvas rendering and input
     meta.ts            generated/exported GameMeta
     core.test.ts       determinism and scoring tests
-  replay.json          optional fixture checked by `aa check`
+  qa/
+    bot.ts             deterministic QA policies (required for ranked modes)
+  fixtures/
+    <mode>.json        verified replay per ranked mode, checked by `aa check`
 ```
 
 The rule that matters: **`core.ts` is pure and deterministic**. It uses the
@@ -150,11 +157,12 @@ Useful commands:
 
 ```sh
 npm run aa -- new-game my-game
-npm run aa -- check                 # core scan + replay fixtures
-npm run aa -- verify my-game path/to/replay.json
-npm run aa -- sync                  # regenerate registries after adding a game
+npm run aa -- check                 # core scan + per-mode replay fixtures
+npm run aa -- verify my-game path/to/downloaded-replay.json
+npm run aa -- sync                  # regenerate shell, server, and QA registries
 npm test
 npm run typecheck
+npm run qa:web                       # real-browser smoke across every cartridge and mode
 ```
 
 ## Develop
@@ -163,16 +171,29 @@ npm run typecheck
 npm ci
 npm run dev        # browser demo at http://localhost:5199
 npm run check      # typecheck, host typecheck, tests, core scan, fixtures
+npm run qa         # check + real-browser registry smoke (Playwright/Chrome)
 npm run build      # browser demo
 npm run build:hosts
 ```
 
 `npm run build:hosts` builds:
 
-- `packages/host-opencode/gui-experimental.cjs` and `dist/server.js`
+- `packages/host-opencode/gui/` (`plugin.toml`, `init.js`, `embed-html.js`) and
+  `dist/server.js`
 - `packages/host-antigravity/index.html` and `dist-server/server.mjs`
 
 Build the hosts after changing the shell, framework, or games.
+
+### Automated QA
+
+`npm run check` runs the fast gate: typecheck, unit tests, the registry-driven
+contract suite (metadata, determinism, per-ranked-mode fixtures, seeded fuzz
+walks, deterministic QA policies), and `aa check`. `npm run qa:web` adds the
+Playwright smoke over the real shell, every cartridge, and every mode; it uses
+the locally installed Chrome channel and CI installs Playwright Chromium.
+`npm run qa` runs both. The server HTTP tests (`packages/server/src/*.test.ts`)
+cover run issuance, replay submission, rejection paths, daily/XP/ranking, auth,
+CORS, and rate limits against an in-memory store.
 
 ### Dev hosts, side by side
 
@@ -186,7 +207,7 @@ npm run build:hosts:dev            # writes packages/host-opencode/.dev/
 
 `--dev` installs as `await-arcade-dev` / **Await Arcade (Dev)**, with its own
 Antigravity sidecar and project, so the released `await-arcade` is untouched.
-`ARCADE_DEV=1` (set by `build:hosts:dev`) drives both halves of that: the two
+`ARCADE_DEV=1` (set by `build:hosts:dev`) drives both halves of that: the three
 `packages/host-opencode` vite configs write to `.dev/`, and they inject the
 `__ARCADE_DEV__` define that `src/profile.js` reads for the dev plugin id,
 display name, `open-dev` command, and API id. Never drop either one — without
@@ -226,7 +247,7 @@ contract ── framework ── shell ── host-opencode
 
 - **contract** — the `GameCore` / `GameView` boundary and shared types.
 - **framework** — fixed-timestep runner, seeded RNG, surfaces, replay verifier,
-  testkit.
+  testkit, and deterministic QA policy runner.
 - **shell** — launcher, HUD, leaderboard hub, daily tile, XP/medals, ghost
   practice, local host.
 - **games** — pure deterministic cores plus host-agnostic views.

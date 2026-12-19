@@ -5,14 +5,14 @@
 1. Fork and branch.
 2. `npm run aa -- new-game <id>`
 3. Implement, test, and run `npm run check`.
-4. Add a `replay.json` fixture.
+4. Add a `fixtures/<mode>.json` replay fixture and a `qa/bot.ts` deterministic policy for each ranked mode.
 5. Open a PR with the template.
 
 ## What reviewers check
 
 - The game is fun for 30 seconds and has a clear fail state.
 - `core.ts` is pure and deterministic.
-- The replay fixture verifies.
+- The replay fixtures verify and `qa/bot.ts` covers every ranked mode.
 - The score is derived from state, not trusted.
 - Keyboard, pause, mute, and reduced motion work.
 - Assets are original or licensed; naming is trademark-safe.

@@ -10,7 +10,7 @@ import {
   type CodebreakerState,
 } from "./core"
 import { meta } from "./meta"
-import fixture from "../replay.json"
+import fixture from "../fixtures/classic.json"
 
 const classic = meta.modes.find((mode) => mode.id === "classic")!
 const expert = meta.modes.find((mode) => mode.id === "expert")!

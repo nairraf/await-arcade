@@ -53,7 +53,9 @@ All modes have no move limit: solving a room at or under Par earns its full ceil
 - `src/core.test.ts` — generation invariants, optimal par, stuck soundness with
   a raw BFS oracle, refused pushes, terminal ordering, scoring, determinism,
   zero-leak serialization, preview/trace agreement, and the replay fixture.
-- `replay.json` — verified 3-room easy `20260421` win (room 1 with a 2-move detour + rooms 2–3 at Par).
+- `fixtures/easy.json` — verified 3-room easy `20260421` win (room 1 with a 2-move detour + rooms 2–3 at Par).
+- `fixtures/hard.json` — verified 3-room hard `20260421` win.
+- `fixtures/endless.json` — verified Endless `20260421` loss after a deliberate corner trap in room 3.
 - `measure.ts` — F10 harness: 250 seeds per mode, random and `bfs2k` policies,
   optimality and random-solve gates, non-zero exit on failure.
 - `arcade.config.ts` — tells `aa sync` where the three parts live.
@@ -88,7 +90,7 @@ acceptance.
 npx vitest run games/crates   # fast rules loop
 npm run dev                   # play at http://localhost:5199
 npm run aa -- sync            # regenerate shell/server registries
-npm run fixtures              # regenerate replay.json
+npm run fixtures              # regenerate fixtures/*.json
 npm run check                 # typecheck, tests, core scan, fixtures
 ```
 

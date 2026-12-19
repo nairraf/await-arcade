@@ -52,7 +52,17 @@ run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:hosts"])
 const opencode = join(out, "opencode")
 mkdirSync(opencode, { recursive: true })
 copy(join(root, "packages/host-opencode/dist/server.js"), join(opencode, "server.js"))
-copy(join(root, "packages/host-opencode/gui-experimental.cjs"), join(opencode, "gui-experimental.cjs"))
+copy(join(root, "packages/host-opencode/gui"), join(opencode, "gui"))
+for (const file of ["plugin.toml", "init.js", "embed-html.js"]) {
+  const path = join(opencode, "gui", file)
+  if (!existsSync(path)) throw new Error(`missing release input: packages/host-opencode/gui/${file}`)
+}
+const pluginTomlPath = join(opencode, "gui", "plugin.toml")
+const pluginToml = readFileSync(pluginTomlPath, "utf8")
+if (!/^version = ".*"$/m.test(pluginToml)) {
+  throw new Error("release input has no version line: packages/host-opencode/gui/plugin.toml")
+}
+writeFileSync(pluginTomlPath, pluginToml.replace(/^version = ".*"$/m, `version = "${version}"`))
 writeFileSync(
   join(opencode, "package.json"),
   `${JSON.stringify(
@@ -63,8 +73,9 @@ writeFileSync(
       type: "module",
       exports: {
         ".": "./server.js",
-        "./gui-experimental": "./gui-experimental.cjs",
+        "./gui-experimental": "./gui/plugin.toml",
       },
+      files: ["server.js", "gui"],
     },
     null,
     2,

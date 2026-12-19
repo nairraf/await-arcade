@@ -48,8 +48,9 @@ drop can chain into several waves.
 - `src/core.test.ts` — determinism, bag wrap, clear/cascade/cracked rules, both
   game-over paths, scoring invariance, serialize round-trip, input hardening,
   and the replay fixture.
-- `replay.json` — a verified 28-drop skirmish win (`seed 285`): 32 clears,
-  4 cracked tiles, max chain 7, 3420 chain points, score 3795.
+- `fixtures/skirmish.json` — a verified 28-drop skirmish win (`seed 285`):
+  32 clears, 4 cracked tiles, max chain 7, 3420 chain points, score 3795.
+- `fixtures/endless.json` — a verified Endless loss (`seed 11`).
 - `arcade.config.ts` — tells `aa sync` where the three parts live.
 - `README.md` — this file.
 
@@ -71,7 +72,7 @@ cartridge surface; held keys never repeat a drop.
 npx vitest run games/tilechain   # fast rules loop
 npm run dev                      # play at http://localhost:5199
 npm run aa -- sync               # regenerate shell/server registries
-npm run fixtures                 # regenerate replay.json
+npm run fixtures                 # regenerate fixtures/*.json
 npm run check                    # typecheck, tests, core scan, fixtures
 ```
 

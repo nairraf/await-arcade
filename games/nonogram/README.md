@@ -26,8 +26,8 @@ one rather than serving a board whose clues cannot fit its grid.
 - `src/core.test.ts` — solver unit cases, generator quality over 40 seeds per
   mode, win/fail/loss paths, input hardening, serialization, and the replay
   fixture.
-- `replay.json` — a verified 3,400-point hard win that fails one check before
-  solving.
+- `fixtures/{easy,hard,expert}.json` — verified wins for all three modes
+  (hard is the 3,400-point run that fails one check before solving).
 - `arcade.config.ts` — tells `aa sync` where the three parts live.
 
 ## Controls
