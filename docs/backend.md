@@ -296,18 +296,41 @@ Firestore store in `packages/server/src/firestore.ts`, and
 keeps using the in-memory store; the Cloud Run entry uses Firestore.
 
 ```sh
+# Dev: inject the current secret via kpin (or the caller's environment).
+PROJECT_ID=await-arcade-dev \
 AWAIT_ARCADE_GITHUB_CLIENT_ID=<client-id> \
 AWAIT_ARCADE_DAILY_SECRET=<random-string> \
-  PROJECT_ID=await-arcade-dev ./scripts/deploy-cloud-run.sh
+  ./scripts/deploy-cloud-run.sh
+
+# Prod: mount the Secret Manager secret (literal daily secrets are rejected).
+PROJECT_ID=await-arcade \
+AWAIT_ARCADE_GITHUB_CLIENT_ID=<client-id> \
+AWAIT_ARCADE_DAILY_SECRET_NAME=await-arcade-daily-secret \
+  ./scripts/deploy-cloud-run.sh
 ```
 
 The script passes `--service-account`, so the revision runs as `arcade-api` with
-`roles/datastore.user`, not the default Compute Engine account.
+`roles/datastore.user`, not the default Compute Engine account. An optional
+local `.env.deploy` supplies literal `KEY=VALUE` defaults only: caller-provided
+variables win, matching quotes/CRLF/trailing comments are tolerated, no shell
+expansion is performed, and only the deploy-default allowlist
+(`PROJECT_ID`, `REGION`, `SERVICE`, `SERVICE_ACCOUNT`,
+`AWAIT_ARCADE_GITHUB_CLIENT_ID`, `AWAIT_ARCADE_REQUIRE_AUTH`,
+`AWAIT_ARCADE_DAILY_FEATURED`) is read; the daily-secret selectors
+(`AWAIT_ARCADE_DAILY_SECRET`, `AWAIT_ARCADE_DAILY_SECRET_NAME`) are ignored
+from that file.
 
 - Set `AWAIT_ARCADE_GITHUB_CLIENT_ID` to the OAuth app's client ID to enable
   sign-in. Without it the auth endpoints return 503; guest play still works.
-- `AWAIT_ARCADE_DAILY_SECRET` sets the HMAC key for daily seeds. It is required
-  when `NODE_ENV=production` (Cloud Run); the built-in fallback is dev-only.
+- `AWAIT_ARCADE_DAILY_SECRET` / `AWAIT_ARCADE_DAILY_SECRET_NAME` set the HMAC
+  key for daily seeds. One selector is required when `NODE_ENV=production`
+  (Cloud Run); the built-in fallback is dev-only. Dev normally uses the literal
+  (injected by kpin) and may instead name a Secret Manager secret. Prod requires
+  `AWAIT_ARCADE_DAILY_SECRET_NAME=await-arcade-daily-secret` (name only, no
+  version), which deploys
+  `--set-secrets AWAIT_ARCADE_DAILY_SECRET=await-arcade-daily-secret:latest`
+  and rejects a literal `AWAIT_ARCADE_DAILY_SECRET`. Setting either both
+  selectors or neither is rejected on both projects.
   `AWAIT_ARCADE_DAILY_FEATURED=game:mode` pins one challenge and is optional.
 - Ranked run issuance and submission require a session whenever the client ID is
   configured. `AWAIT_ARCADE_REQUIRE_AUTH=0` opts back into guest-ranked writes

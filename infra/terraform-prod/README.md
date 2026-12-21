@@ -12,6 +12,9 @@ prod and dev never share local state.
 - `github-oauth-client-secret` Secret Manager container (value added out of band)
 - CAD $5 monthly budget with 50/90/100% alerts
 
+Out of band: `await-arcade-daily-secret` container/versions and the runtime
+service account's `roles/secretmanager.secretAccessor` grant on it.
+
 Cloud Run itself is deployed by `scripts/deploy-cloud-run.sh`, not Terraform.
 
 ## First run
@@ -63,9 +66,21 @@ future web OAuth flow.
 The daily HMAC secret is separate:
 
 ```sh
+gcloud secrets create await-arcade-daily-secret \
+  --project await-arcade --replication-policy=automatic
 openssl rand -hex 32 | \
   gcloud secrets versions add await-arcade-daily-secret \
     --project await-arcade --data-file=-
+```
+
+The runtime service account needs accessor access to that secret (currently
+granted out-of-band rather than managed by this Terraform root):
+
+```sh
+gcloud secrets add-iam-policy-binding await-arcade-daily-secret \
+  --project await-arcade \
+  --member=serviceAccount:arcade-api@await-arcade.iam.gserviceaccount.com \
+  --role=roles/secretmanager.secretAccessor
 ```
 
 ## TTL policies
