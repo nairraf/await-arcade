@@ -15,10 +15,14 @@ import { fileURLToPath } from "node:url"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, "..")
-const version = process.env.RELEASE_VERSION ?? "0.2.0"
+const version = process.env.RELEASE_VERSION ?? "0.3.0"
 const releaseName =
   process.env.RELEASE_NAME ??
-  (version === "0.2.0" ? "await-arcade-beta-2" : `await-arcade-${version}`)
+  (version === "0.3.0"
+    ? "await-arcade-beta-3"
+    : version === "0.2.0"
+      ? "await-arcade-beta-2"
+      : `await-arcade-${version}`)
 const releaseRoot = resolve(root, "dist-release")
 const out = resolve(releaseRoot, releaseName)
 
@@ -34,6 +38,8 @@ if (
   throw new Error(`invalid RELEASE_NAME: ${releaseName}`)
 }
 
+const npm = process.platform === "win32" ? "npm.cmd" : "npm"
+
 function run(command, args, options = {}) {
   execFileSync(command, args, { cwd: root, stdio: "inherit", ...options })
 }
@@ -47,7 +53,7 @@ function copy(source, target) {
 rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 
-run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:hosts"])
+run(npm, ["run", "build:hosts"])
 
 const opencode = join(out, "opencode")
 mkdirSync(opencode, { recursive: true })
@@ -69,18 +75,66 @@ writeFileSync(
     {
       name: "await-arcade-opencode",
       version,
-      private: true,
       type: "module",
+      description: "Await Arcade for OpenCode Desktop — a tiny deterministic arcade for the wait.",
+      license: "MIT",
+      homepage: "https://awaitarcade.com",
+      repository: {
+        type: "git",
+        url: "git+https://github.com/nairraf/await-arcade.git",
+        directory: "packages/host-opencode",
+      },
+      bugs: {
+        url: "https://github.com/nairraf/await-arcade/issues",
+      },
+      keywords: [
+        "opencode",
+        "opencode-plugin",
+        "opencode-desktop",
+        "psychoscript",
+        "arcade",
+        "games",
+      ],
       exports: {
         ".": "./server.js",
         "./gui-experimental": "./gui/plugin.toml",
       },
-      files: ["server.js", "gui"],
+      files: ["server.js", "gui", "README.md", "LICENSE"],
+      publishConfig: {
+        access: "public",
+      },
     },
     null,
     2,
   )}\n`,
 )
+copy(join(root, "packages/host-opencode/README.md"), join(opencode, "README.md"))
+copy(join(root, "LICENSE"), join(opencode, "LICENSE"))
+
+const [packed] = JSON.parse(
+  execFileSync(npm, ["pack", "--dry-run", "--json"], {
+    cwd: opencode,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }),
+)
+const packedFiles = new Set((packed?.files ?? []).map((entry) => entry.path.replaceAll("\\", "/")))
+const expectedNpmFiles = [
+  "LICENSE",
+  "README.md",
+  "gui/embed-html.js",
+  "gui/init.js",
+  "gui/plugin.toml",
+  "package.json",
+  "server.js",
+]
+for (const required of expectedNpmFiles) {
+  if (!packedFiles.has(required)) throw new Error(`npm package is missing: ${required}`)
+}
+const unexpectedNpmFiles = [...packedFiles].filter((file) => !expectedNpmFiles.includes(file))
+if (unexpectedNpmFiles.length > 0) {
+  throw new Error(`npm package contains unexpected files: ${unexpectedNpmFiles.join(", ")}`)
+}
 
 const antigravity = join(out, "antigravity")
 mkdirSync(antigravity, { recursive: true })

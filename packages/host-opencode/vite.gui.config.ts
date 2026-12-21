@@ -43,6 +43,8 @@ export default defineConfig({
             'contract = "1.22"',
             'entry = "init.js"',
             `description = "${description}"`,
+            'homepage = "https://awaitarcade.com"',
+            'license = "MIT"',
             'capabilities = ["embeds", "server-rpc"]',
             "",
             "[[stores]]",

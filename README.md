@@ -2,31 +2,63 @@
 
 A tiny arcade that lives inside **OpenCode Desktop** and **Antigravity**.
 
-Four deterministic cartridges ship today:
+Ten deterministic cartridges ship today:
 
-- **Mineflag** — turn-based minesweeper with safe first click, flood reveal,
-  chording, keyboard play, and random or no-guess logic boards.
+**Turn-based**
+- **Lockstep** — telegraphed micro-tactics on a 5×5 grid: shove enemies into
+  pillars, clear five sectors, or survive Endless.
+- **Nonogram** — row-and-column clue logic puzzles in Easy (6×6), Hard (10×10),
+  and Expert (12×12) modes.
+- **Tile Chain Drop** — Drop7-style column drops with cascades and cracked
+  blockers in Skirmish and Endless modes.
+- **Circuit Router** — rotate circuit tiles to power every terminal with zero
+  open ends; Easy 5×5 and Hard 6×6.
+- **Codebreaker** — compact symbol deduction with exact/near feedback in
+  Classic (4 slots) and Expert (5 slots).
+- **Crate Pusher** — multi-room Sokoban-style push puzzles in Easy, Hard, and
+  Endless.
+- **Mineflag** — minesweeper with safe first click, flood reveal, chording,
+  keyboard play, and random or no-guess logic boards.
+- **Mergegrid** — seeded 2048-style tile merging with keyboard, swipe, and
+  on-screen pad.
+
+**Action**
 - **Neon Cycles** — endless grid light cycles against a sharper AI each level,
   plus local duel.
-- **Mergegrid** — seeded tile merging with keyboard, swipe, and on-screen pad.
 - **Brickstorm** — endless brick levels with varied layouts and rising speed.
 
-The same shell, boards, daily challenge, XP, medals, and ghost practice work in
-both hosts. Guest play is local. Signed-in play is replay-verified on the
-hosted boards.
+The same shell, boards, daily challenge, XP, medals, ghost practice, and
+auto-pause on agent attention work in both hosts. Guest play is local.
+Signed-in play is replay-verified on the hosted boards.
 
 ## Install
 
+### OpenCode npm package
+
+OpenCode Desktop 2.6.4+ can install the plugin from npm (OpenCode only):
+
+```sh
+opencode plugin add await-arcade-opencode@0.3.0
+```
+
+Restart OpenCode if needed, then approve **Await Arcade** under **Settings >
+Extensions > Plugins** (`embeds`, `server-rpc`) and click **Reload**. Use the
+release installer below for Antigravity or to install both hosts. If you
+previously installed the OpenCode plugin via the tarball installer, remove
+`~/.config/opencode/plugins/await-arcade` first so OpenCode does not see two
+copies of the plugin. Remove the npm package with `opencode plugin remove
+await-arcade-opencode@0.3.0` (match the specifier you added).
+
 ### Release installer
 
-Download and extract the beta-2 tarball and checksum from the
+Download and extract the beta-3 tarball and checksum from the
 [GitHub Releases page](https://github.com/nairraf/await-arcade/releases), then run
 the installer:
 
 ```sh
-shasum -a 256 -c await-arcade-beta-2.tar.gz.sha256
-tar -xzf await-arcade-beta-2.tar.gz
-node await-arcade-beta-2/install.mjs --verify
+shasum -a 256 -c await-arcade-beta-3.tar.gz.sha256
+tar -xzf await-arcade-beta-3.tar.gz
+node await-arcade-beta-3/install.mjs --verify
 ```
 
 It installs both hosts, merges the Antigravity config, preserves existing auth
@@ -38,10 +70,10 @@ Antigravity's sidecar SDK is currently macOS-first.
 Useful flags:
 
 ```sh
-node await-arcade-beta-2/install.mjs --opencode-only
-node await-arcade-beta-2/install.mjs --antigravity-only
-node await-arcade-beta-2/install.mjs --home /tmp/arcade-test
-node await-arcade-beta-2/install.mjs --dry-run
+node await-arcade-beta-3/install.mjs --opencode-only
+node await-arcade-beta-3/install.mjs --antigravity-only
+node await-arcade-beta-3/install.mjs --home /tmp/arcade-test
+node await-arcade-beta-3/install.mjs --dry-run
 ```
 
 ### From source
@@ -60,7 +92,7 @@ installer copies self-contained files instead.
 Quit OpenCode and close the Antigravity pane first. From the extracted release:
 
 ```sh
-node await-arcade-beta-2/install.mjs --uninstall --yes
+node await-arcade-beta-3/install.mjs --uninstall --yes
 ```
 
 This removes the OpenCode plugin, Antigravity sidecar, Antigravity config entry
@@ -221,9 +253,9 @@ To produce a release tarball:
 npm run package:release
 ```
 
-This writes `dist-release/await-arcade-beta-2.tar.gz`, its checksum, and the
+This writes `dist-release/await-arcade-beta-3.tar.gz`, its checksum, and the
 unpacked release directory containing `install.mjs`. The version defaults to
-`0.2.0`, which maps to the `await-arcade-beta-2` release name; override it with
+`0.3.0`, which maps to the `await-arcade-beta-3` release name; override it with
 `RELEASE_VERSION` (and `RELEASE_NAME` when the artifact should not follow the
 version).
 

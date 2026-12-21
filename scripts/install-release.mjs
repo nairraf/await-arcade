@@ -415,6 +415,11 @@ log("API URL", apiUrl)
 
 console.log("")
 console.log("Installed Await Arcade.")
-if (installOpenCode) console.log(`OpenCode plugin: ${pluginTarget}`)
-if (installAntigravity) console.log(`Antigravity sidecar: ${sidecarTarget}`)
-console.log("Reload OpenCode and reopen the Antigravity pane.")
+if (installOpenCode) {
+  console.log(`OpenCode plugin: ${pluginTarget}`)
+  console.log("Reload OpenCode (on 2.6.4+, approve the plugin under Settings > Extensions > Plugins first) and open the Await Arcade tab.")
+}
+if (installAntigravity) {
+  console.log(`Antigravity sidecar: ${sidecarTarget}`)
+  console.log("Reopen the Antigravity pane.")
+}

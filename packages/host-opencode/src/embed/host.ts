@@ -250,6 +250,17 @@ export class OpenCodeEmbedHost extends LocalHost {
     this.post({ type: "embed:hello" })
   }
 
+  /**
+   * Keep OpenCode's embed message drain resolved within its 5s CDP answer
+   * deadline. OpenCode 2.6.6 changed `Embeds.Message` draining to an
+   * `awaitPromise` CDP call with a 60s safety timeout, but the browser-engine
+   * transport still expects an answer within 5s and marks the engine hung.
+   * A lightweight message every 2s resolves the wait before the deadline.
+   */
+  heartbeat(): void {
+    this.post({ type: "embed:heartbeat" })
+  }
+
   openExternal(url: string): void {
     this.post({ type: "system:openExternal", url })
   }

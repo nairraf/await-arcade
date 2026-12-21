@@ -66,7 +66,9 @@ talking to the backend.
   3. **Tile Chain Drop (`tilechain`, done on `development`)** — Drop7-style numbered column drops triggering deterministic chain cascades.
   4. **Circuit / Signal Router (`router`, done on `development`)** — tile-rotation power routing puzzle (`Netwalk`-style) with unlimited turns and par-scaled scoring.
   5. **Symbolic Codebreaker (`codebreaker`, done on `development`)** — compact symbol deduction (`Mastermind`-style, zero dictionary bloat).
-  6. **Crate Pusher (`crates`)** — Sokoban-style multi-room push puzzle (`Easy` 3 rooms 6×6, `Hard` 3 rooms 7×7, `Endless` rising rooms) with reverse-pull generation and BFS-optimal `par`.
+  6. **Crate Pusher (`crates`, done on `development`)** — Sokoban-style multi-room push puzzle (`Easy` 3 rooms 6×6, `Hard` 3 rooms 7×7, `Endless` rising rooms) with reverse-pull generation and BFS-optimal `par`.
+
+**Status (2026-12-20):** all beta-3 scope is on `development`, both hosts are smoke-tested, and all ranked modes have signed-in dev entries. The remaining release gate (#17) is the public docs/site deploy, prod deploy + signed-in smoke, daily challenge smoke, milestone close-out, and the `beta-3` tag (gated on Ian's approval).
 
 ## Later
 

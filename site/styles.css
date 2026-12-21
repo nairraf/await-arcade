@@ -309,6 +309,30 @@ a:hover {
   color: #a3e635;
 }
 
+.card[data-accent="lockstep"] .glyph {
+  color: #4ade80;
+}
+
+.card[data-accent="codebreaker"] .glyph {
+  color: #a78bfa;
+}
+
+.card[data-accent="nonogram"] .glyph {
+  color: #f472b6;
+}
+
+.card[data-accent="tilechain"] .glyph {
+  color: #38bdf8;
+}
+
+.card[data-accent="router"] .glyph {
+  color: #22d3ee;
+}
+
+.card[data-accent="crates"] .glyph {
+  color: #f59e0b;
+}
+
 .tags {
   display: flex;
   flex-wrap: wrap;

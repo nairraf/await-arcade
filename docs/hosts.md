@@ -4,10 +4,12 @@
 
 Model: a plugin package with a **server part** and a **Psychoscript GUI part**.
 
-- `server.js` exports `{ id, setup }`; the id is `await-arcade`.
-- `package.json` maps `"."` to `./dist/server.js` and `"./gui-experimental"` to
-  `./gui/plugin.toml`. Put `plugin.toml` only in `gui/`, never at the package
-  root, so OpenCode does not load the same plugin twice.
+- `server.js` exports `{ id, setup }`; the id is `await-arcade`. The source
+  package maps `"."` to `./dist/server.js` and `"./gui-experimental"` to
+  `./gui/plugin.toml`; the release build's self-contained `opencode/` folder
+  (published as `await-arcade-opencode`) maps `"."` to `./server.js` with the
+  same GUI export. Put `plugin.toml` only in `gui/`, never at the package root,
+  so OpenCode does not load the same plugin twice.
 - The GUI plugin is a folder (`gui/`) containing `plugin.toml`, the bundled
   window-half entry `init.js`, and the generated `embed-html.js` helper. It
   targets contract `1.22` and pins `@opencode/plugin` `2.6.4`. OpenCode 2.6.4+
@@ -28,7 +30,10 @@ Model: a plugin package with a **server part** and a **Psychoscript GUI part**.
   buffers outbound messages until `window.opencode.postMessage` exists, hydrates
   storage before mounting the shell, and mirrors writes back over the bridge.
   Only RPC calls, storage writes, attention pushes, and external-link/clipboard
-  actions cross the bridge; gameplay runs entirely in the embed.
+  actions cross the bridge; gameplay runs entirely in the embed. The embed also
+  posts an ignored `embed:heartbeat` every 2 seconds to keep OpenCode 2.6.6's
+  `awaitPromise` message-drain CDP wait under the browser engine's 5-second
+  answer deadline (upstream `anomalyco/opencode#74727`).
 - Attention uses `Sessions.Changed` + `Sessions.RoutedChanged` (`session.status`
   and `session.busy`) rather than raw server events, so permission prompts,
   question prompts, subagents, and both local and remote sessions are covered

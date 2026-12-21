@@ -7,7 +7,32 @@ challenge, and ghost practice as the Antigravity sidecar.
 
 ## Install
 
-The release installer is the normal path:
+### npm package (OpenCode only)
+
+The plugin is published as `await-arcade-opencode` for OpenCode Desktop 2.6.4+
+and discovers through the `opencode-plugin` keyword. From a recent OpenCode CLI:
+
+```sh
+opencode plugin add await-arcade-opencode@0.3.0
+opencode plugin list
+```
+
+Restart OpenCode if it is already open, then approve the plugin under
+**Settings > Extensions > Plugins** (it requests `embeds` and `server-rpc`) and
+use **Reload** there. The npm package installs only OpenCode; use the release
+installer below for Antigravity or to install both hosts.
+
+Remove the npm package with the same specifier you added:
+
+```sh
+opencode plugin remove await-arcade-opencode@0.3.0
+```
+
+If you previously installed the OpenCode plugin via the tarball installer,
+remove `~/.config/opencode/plugins/await-arcade` first so OpenCode does not see
+two copies of the same plugin id.
+
+### Release installer (OpenCode + Antigravity)
 
 ```sh
 tar -xzf await-arcade-*.tar.gz
@@ -16,7 +41,8 @@ node await-arcade-*/install.mjs --opencode-only --verify
 
 Omit `--opencode-only` to install both hosts. The installer copies the plugin
 into `~/.config/opencode/plugins/await-arcade`, preserves existing auth/state,
-and points the host at `https://api.awaitarcade.com`.
+and points the host at `https://api.awaitarcade.com`. The same `opencode`
+folder inside the release tarball is the published npm package.
 
 From a source checkout:
 
@@ -39,6 +65,20 @@ Extensions > Plugins**. It requests only the `embeds` and `server-rpc`
 capabilities. Approval is tied to the SHA-256 hash of the plugin files, so a
 rebuild prompts again; **Reload** in the same settings page picks up a rebuilt
 plugin.
+
+## Troubleshooting
+
+- **`Browser Engine failed to start` / the panel keeps reloading on OpenCode
+  2.6.6:** OpenCode 2.6.6 changed `Embeds.Message` draining to a 60-second
+  `Runtime.evaluate` `awaitPromise` CDP call, while the browser-engine transport
+  still requires an answer within 5 seconds. Every plugin with an active
+  `Embeds.Message` listener (including Await Arcade) gets its engine marked
+  hung on a 60-second cycle. The plugin now posts a lightweight
+  `embed:heartbeat` every 2 seconds to resolve the drain before the 5-second
+  deadline. Rebuild/approve/reload the plugin; if the panel still shows the
+  error, check `~/Library/Application Support/co.anomaly.opencode/browser-profile-*/engine-host.log`.
+  Resetting the browser profile is not required. This is an upstream OpenCode
+  embed-drain issue, not an Await Arcade plugin error.
 
 ## Build
 
@@ -87,3 +127,6 @@ node await-arcade-*/install.mjs --uninstall --yes --opencode-only
 Use `--keep-data` to preserve auth/settings, or omit `--opencode-only` to remove
 both hosts. The uninstaller removes the plugin, Antigravity config/project, local
 auth, queue, and sidecar data; it never touches the GitHub account or this repo.
+If you installed via npm instead, remove it with
+`opencode plugin remove await-arcade-opencode@0.3.0` (matching the specifier you
+added).
