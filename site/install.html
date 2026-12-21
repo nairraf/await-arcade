@@ -59,9 +59,12 @@ node await-arcade-beta-3/install.mjs --verify</code></pre>
       <p>
         It copies self-contained bundles into OpenCode Desktop and/or Antigravity, preserves any
         existing logins and config, won’t touch your projects, and sets
-        <code>https://api.awaitarcade.com</code> as the API URL. Use <code>--opencode-only</code>
-        or <code>--antigravity-only</code> for one host, <code>--home &lt;dir&gt;</code> for a
-        throwaway install, or <code>--dry-run</code> to preview first.
+        <code>https://api.awaitarcade.com</code> as the API URL. After installing, run
+        <code>opencode service restart</code> so the background OpenCode service loads the plugin
+        (quitting the macOS app with Cmd-Q does not stop that service). Use
+        <code>--opencode-only</code> or <code>--antigravity-only</code> for one host,
+        <code>--home &lt;dir&gt;</code> for a throwaway install, or <code>--dry-run</code> to
+        preview first.
       </p>
 
       <h2>OpenCode npm package</h2>
@@ -72,11 +75,12 @@ node await-arcade-beta-3/install.mjs --verify</code></pre>
       <pre class="code"><code>opencode plugin add await-arcade-opencode@0.3.0
 opencode plugin list</code></pre>
       <p>
-        Restart OpenCode if it is already open, then approve <strong>Await Arcade</strong> under
-        <strong>Settings &gt; Extensions &gt; Plugins</strong> (<code>embeds</code>,
-        <code>server-rpc</code>) and click <strong>Reload</strong>. Remove it with
-        <code>opencode plugin remove await-arcade-opencode@0.3.0</code> (match the specifier you
-        added). If you previously used the tarball installer, remove
+        Run <code>opencode service restart</code> after installing or removing the package (on
+        macOS, Cmd-Q does not stop OpenCode’s background service), then approve
+        <strong>Await Arcade</strong> under <strong>Settings &gt; Extensions &gt; Plugins</strong>
+        (<code>embeds</code>, <code>server-rpc</code>) and click <strong>Reload</strong>. Remove it
+        with <code>opencode plugin remove await-arcade-opencode@0.3.0</code> (match the specifier
+        you added). If you previously used the tarball installer, remove
         <code>~/.config/opencode/plugins/await-arcade</code> first so OpenCode does not see two
         copies of the plugin.
       </p>
@@ -117,7 +121,7 @@ AWAIT_ARCADE_API_URL=https://api.awaitarcade.com \
       <h2>Troubleshooting</h2>
       <ul>
         <li><strong>The pane shows JavaScript as text:</strong> rebuild with <code>npm run build:hosts</code>, then close and reopen the Antigravity pane.</li>
-        <li><strong>Await Arcade is missing from OpenCode:</strong> Desktop 2.6.4+ only loads Psychoscript plugin folders; approve/reload the plugin under Settings &gt; Extensions &gt; Plugins.</li>
+        <li><strong>Await Arcade is missing from OpenCode:</strong> run <code>opencode service restart</code> (Cmd-Q on macOS does not stop the background service), then approve/reload the plugin under Settings &gt; Extensions &gt; Plugins.</li>
         <li><strong>OpenCode shows “Browser Engine failed to start”:</strong> OpenCode Desktop 2.6.6 changed embedded-plugin message draining to a 60-second DevTools wait while its browser engine expects an answer within 5 seconds. The beta-3 plugin sends a 2-second heartbeat to work around this; rebuild and approve/reload the plugin. If you see it on an older build, update to beta-3 or use Antigravity until OpenCode fixes the embed drain upstream.</li>
         <li><strong>Sign-in expired:</strong> open the account panel, sign out, and sign in again.</li>
         <li><strong>API offline:</strong> play locally as a guest. Queued ranked submissions retry without double-submitting.</li>
@@ -126,13 +130,14 @@ AWAIT_ARCADE_API_URL=https://api.awaitarcade.com \
 
       <h2>Clean uninstall</h2>
       <p>
-        Quit OpenCode and close the Antigravity pane first. From the extracted release folder:
+        Close the Antigravity pane first. From the extracted release folder:
       </p>
       <pre class="code"><code>node await-arcade-beta-3/install.mjs --uninstall --yes</code></pre>
       <p>
         This removes the OpenCode plugin, Antigravity sidecar, Antigravity config entry and
         project, local auth, queue, and sidecar data. It does not delete your GitHub account,
-        the host apps, or the source repository.
+        the host apps, or the source repository. Run <code>opencode service restart</code> so the
+        background service unloads the plugin.
       </p>
       <p>
         To keep local auth and settings for a reinstall, add <code>--keep-data</code>. To remove
@@ -142,9 +147,10 @@ AWAIT_ARCADE_API_URL=https://api.awaitarcade.com \
         If you no longer have the release folder, redownload the beta tarball and run the same
         command. Manual fallback: remove
         <code>~/.config/opencode/plugins/await-arcade</code> and
-        <code>~/.gemini/config/sidecars/await-arcade</code>, then remove the
+        <code>~/.gemini/config/sidecars/await-arcade</code>, remove the
         <code>sidecars.await-arcade</code> entry from
-        <code>~/.gemini/config/config.json</code>.
+        <code>~/.gemini/config/config.json</code>, and run
+        <code>opencode service restart</code>.
       </p>
 
       <h2>Policies</h2>
