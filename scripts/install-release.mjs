@@ -300,6 +300,9 @@ if (uninstall) {
   }
 
   console.log(dryRun ? "[dry-run] uninstall complete" : "Await Arcade removed.")
+  if (installOpenCode && !dryRun) {
+    console.log("Run `opencode service restart` so the background service unloads the OpenCode plugin.")
+  }
   process.exit(0)
 }
 
@@ -417,7 +420,7 @@ console.log("")
 console.log("Installed Await Arcade.")
 if (installOpenCode) {
   console.log(`OpenCode plugin: ${pluginTarget}`)
-  console.log("Reload OpenCode (on 2.6.4+, approve the plugin under Settings > Extensions > Plugins first) and open the Await Arcade tab.")
+  console.log("Run `opencode service restart` (on macOS, Cmd-Q does not stop the background service), then approve the plugin under Settings > Extensions > Plugins (2.6.4+) and open the Await Arcade tab.")
 }
 if (installAntigravity) {
   console.log(`Antigravity sidecar: ${sidecarTarget}`)

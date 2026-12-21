@@ -41,13 +41,14 @@ OpenCode Desktop 2.6.4+ can install the plugin from npm (OpenCode only):
 opencode plugin add await-arcade-opencode@0.3.0
 ```
 
-Restart OpenCode if needed, then approve **Await Arcade** under **Settings >
-Extensions > Plugins** (`embeds`, `server-rpc`) and click **Reload**. Use the
-release installer below for Antigravity or to install both hosts. If you
-previously installed the OpenCode plugin via the tarball installer, remove
-`~/.config/opencode/plugins/await-arcade` first so OpenCode does not see two
-copies of the plugin. Remove the npm package with `opencode plugin remove
-await-arcade-opencode@0.3.0` (match the specifier you added).
+Run `opencode service restart` after installing or removing the package (on
+macOS, Cmd-Q does not stop OpenCode's background service), then approve **Await
+Arcade** under **Settings > Extensions > Plugins** (`embeds`, `server-rpc`) and
+click **Reload**. Use the release installer below for Antigravity or to install
+both hosts. If you previously installed the OpenCode plugin via the tarball
+installer, remove `~/.config/opencode/plugins/await-arcade` first so OpenCode
+does not see two copies of the plugin. Remove the npm package with `opencode
+plugin remove await-arcade-opencode@0.3.0` (match the specifier you added).
 
 ### Release installer
 
@@ -62,7 +63,10 @@ node await-arcade-beta-3/install.mjs --verify
 ```
 
 It installs both hosts, merges the Antigravity config, preserves existing auth
-and local data, and points both hosts at `https://api.awaitarcade.com`.
+and local data, and points both hosts at `https://api.awaitarcade.com`. After
+installing, run `opencode service restart` so the background OpenCode service
+loads the plugin (quitting the app with Cmd-Q on macOS does not stop that
+service).
 
 Requirements: Node.js 22 or newer, plus OpenCode Desktop and/or Antigravity.
 Antigravity's sidecar SDK is currently macOS-first.
@@ -89,7 +93,7 @@ installer copies self-contained files instead.
 
 ### Clean uninstall
 
-Quit OpenCode and close the Antigravity pane first. From the extracted release:
+Close the Antigravity pane first. From the extracted release:
 
 ```sh
 node await-arcade-beta-3/install.mjs --uninstall --yes
@@ -99,12 +103,14 @@ This removes the OpenCode plugin, Antigravity sidecar, Antigravity config entry
 and project, local auth, queue, and sidecar data. It does not delete your GitHub
 account, host apps, or the repository. Add `--keep-data` to preserve local
 auth/settings for a reinstall, or `--opencode-only` / `--antigravity-only` to
-remove one host.
+remove one host. Run `opencode service restart` so the background service
+unloads the plugin.
 
 If the release folder is gone, remove
 `~/.config/opencode/plugins/await-arcade` and
 `~/.gemini/config/sidecars/await-arcade`, then remove the
-`sidecars.await-arcade` entry from `~/.gemini/config/config.json`.
+`sidecars.await-arcade` entry from `~/.gemini/config/config.json`, and run
+`opencode service restart`.
 
 ## Play
 
@@ -112,7 +118,8 @@ If the release folder is gone, remove
 
 The installer links the plugin as `await-arcade` under
 `~/.config/opencode/plugins/`. It adds an **Await Arcade** side panel, a command,
-and a titlebar pill. Restart OpenCode after installing or rebuilding:
+and a titlebar pill. Run this after installing, rebuilding, or uninstalling; on
+macOS, quitting the app with Cmd-Q does not stop the background service:
 
 ```sh
 opencode service restart

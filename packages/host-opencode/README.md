@@ -17,10 +17,11 @@ opencode plugin add await-arcade-opencode@0.3.0
 opencode plugin list
 ```
 
-Restart OpenCode if it is already open, then approve the plugin under
-**Settings > Extensions > Plugins** (it requests `embeds` and `server-rpc`) and
-use **Reload** there. The npm package installs only OpenCode; use the release
-installer below for Antigravity or to install both hosts.
+Run `opencode service restart` after installing or removing the package (on
+macOS, Cmd-Q does not stop OpenCode's background service), then approve the
+plugin under **Settings > Extensions > Plugins** (it requests `embeds` and
+`server-rpc`) and use **Reload** there. The npm package installs only OpenCode;
+use the release installer below for Antigravity or to install both hosts.
 
 Remove the npm package with the same specifier you added:
 
@@ -42,7 +43,9 @@ node await-arcade-*/install.mjs --opencode-only --verify
 Omit `--opencode-only` to install both hosts. The installer copies the plugin
 into `~/.config/opencode/plugins/await-arcade`, preserves existing auth/state,
 and points the host at `https://api.awaitarcade.com`. The same `opencode`
-folder inside the release tarball is the published npm package.
+folder inside the release tarball is the published npm package. Run
+`opencode service restart` after installing so the background service picks up
+the plugin; on macOS, Cmd-Q does not stop that service.
 
 From a source checkout:
 
@@ -54,7 +57,8 @@ AWAIT_ARCADE_API_URL=https://api.awaitarcade.com ./scripts/install-hosts.sh
 The source installer symlinks the package into the plugin directory. The
 release installer copies a self-contained directory instead.
 
-Restart OpenCode after installing or rebuilding:
+Run this after installing, rebuilding, or uninstalling (on macOS, Cmd-Q does not
+stop the background service):
 
 ```sh
 opencode service restart
@@ -129,4 +133,5 @@ both hosts. The uninstaller removes the plugin, Antigravity config/project, loca
 auth, queue, and sidecar data; it never touches the GitHub account or this repo.
 If you installed via npm instead, remove it with
 `opencode plugin remove await-arcade-opencode@0.3.0` (matching the specifier you
-added).
+added). Run `opencode service restart` after either removal so the background
+service unloads the plugin.
