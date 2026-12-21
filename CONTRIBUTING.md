@@ -20,7 +20,7 @@ You do **not** need Firebase, Google Cloud, or GitHub OAuth credentials to build
 - `main` is the stable, public branch. Every commit should pass `npm run check`, `npm run qa:web`, `npm run build`, and `npm run build:hosts`.
 - `development` is the integration branch for in-progress work. **Target `development` when opening PRs.**
 - Feature branches start from `development` (`feat/...`, `fix/...`).
-- Maintainers merge `development` into `main` at milestones, tag the release (`beta-1`, ...), deploy the hosted web app and Cloud Run verifier, and publish updated host bundles.
+- Maintainers merge `development` into `main` at milestones, tag the release (`beta-1`, ...), deploy the hosted web app and Cloud Run verifier, and publish updated host bundles. `npm run package:release` builds the release tarball (defaults `0.3.0` / `await-arcade-beta-3`; override `RELEASE_VERSION` and `RELEASE_NAME`) and the self-contained `opencode/` folder, which is also the `await-arcade-opencode` npm package for OpenCode Desktop. Publish it from that folder with `npm publish --access public` after a successful `npm pack --dry-run` (local publishing uses the kpin-injected `NPM_TOKEN`; never commit a token).
 - Governance and release docs may land directly on `main`; everything else goes through a PR.
 
 ## Add a cartridge

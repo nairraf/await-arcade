@@ -35,6 +35,7 @@ export const MAX_EXTERNAL_URL_LENGTH = 2048
 
 export type EmbedToHostMessage =
   | { readonly type: "embed:hello" }
+  | { readonly type: "embed:heartbeat" }
   | {
       readonly type: "rpc:req"
       readonly id: number

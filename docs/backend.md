@@ -340,14 +340,18 @@ The script passes `--service-account`, so the revision runs as `arcade-api` with
   an all-cartridge × all-ranked-mode submit matrix, a host-adapter-to-local-server
   end-to-end test, and a deployed Cloud Run smoke check.
 
-## What to build first
+## Current state and next steps
 
-1. Cloud Run + Firestore + a GitHub OAuth app with Device Flow enabled.
-2. `mineflag:expert:all`, submit + top 50 + personal best.
-3. Featured daily challenge (3 attempts, best of 3) + ghost practice + arcade XP.
-   Daily challenge API, board, tile, anchored Mineflag run, ghost practice, and
-   XP/medals/rank are in.
-4. Replay verification (already implemented in `packages/framework`).
-5. Game #2 on the same schema.
-6. GitHub Device Flow + per-host persistent sessions + `DELETE /v1/me`.
-7. Async Missile Defense PvP; realtime Neon Cycles later.
+- Dev and prod Cloud Run + Firestore are live. Dev `/v1/games` serves all ten
+  cartridges; prod still runs the beta-2 revision with four cartridges until
+  the beta-3 prod deploy. Ranked submission, replay verification, boards,
+  GitHub Device Flow, daily challenge, XP/medals/rank, ghost practice, and
+  account deletion are implemented and covered by the local HTTP tests below.
+- Beta-3 release gate (#17): deploy prod from `main` (keeping the
+  `await-arcade-daily-secret:latest` Secret Manager reference), run one
+  signed-in smoke per host plus a daily smoke, publish the release assets, and
+  close the milestone.
+- Post-beta-2 hardening (#14) remains: Firestore emulator store conformance,
+  live second-account deletion, two-player top-50 verification, CORS/rate-limit
+  behavior through Firebase Hosting, uptime/error monitoring, and a hard-cap
+  decision.

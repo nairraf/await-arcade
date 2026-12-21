@@ -1,16 +1,16 @@
 # Await Arcade for Antigravity
 
-The Antigravity host is a UI-extension sidecar. It serves the same shell, four
+The Antigravity host is a UI-extension sidecar. It serves the same shell, ten
 cartridges, boards, daily challenge, and ghost practice as the OpenCode panel,
 wrapped in an aux-pane page.
 
 ## Install
 
-The beta-2 release installer is the normal path:
+The beta-3 release installer is the normal path:
 
 ```sh
-tar -xzf await-arcade-beta-2.tar.gz
-node await-arcade-beta-2/install.mjs --antigravity-only --verify
+tar -xzf await-arcade-beta-3.tar.gz
+node await-arcade-beta-3/install.mjs --antigravity-only --verify
 ```
 
 Omit `--antigravity-only` to install both hosts. It creates
@@ -54,7 +54,7 @@ because Antigravity’s `plugin://` page handler returns 500 for it.
 ## Uninstall
 
 ```sh
-node await-arcade-beta-2/install.mjs --uninstall --yes --antigravity-only
+node await-arcade-beta-3/install.mjs --uninstall --yes --antigravity-only
 ```
 
 Use `--keep-data` to preserve auth/settings, or omit `--antigravity-only` to

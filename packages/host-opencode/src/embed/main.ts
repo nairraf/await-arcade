@@ -75,6 +75,18 @@ let mounted = false
 let fallbackTimer: ReturnType<typeof setTimeout> | undefined
 let helloTimer: ReturnType<typeof setInterval> | undefined
 
+// OpenCode 2.6.6 drains Embeds.Message with a long-poll CDP call whose
+// awaitPromise can outlive the browser engine's 5s answer deadline. Posting a
+// tiny heartbeat below that deadline keeps the engine healthy while the panel
+// is open. The plugin bridge ignores the unknown message type.
+const EMBED_HEARTBEAT_MS = 2000
+const heartbeatTimer = setInterval(() => {
+  if (hasHostBridge()) host.heartbeat()
+}, EMBED_HEARTBEAT_MS)
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => clearInterval(heartbeatTimer), { once: true })
+}
+
 const clearTimers = (): void => {
   if (fallbackTimer !== undefined) {
     clearTimeout(fallbackTimer)
