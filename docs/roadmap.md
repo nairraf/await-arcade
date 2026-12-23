@@ -68,7 +68,7 @@ talking to the backend.
   5. **Symbolic Codebreaker (`codebreaker`, done on `development`)** — compact symbol deduction (`Mastermind`-style, zero dictionary bloat).
   6. **Crate Pusher (`crates`, done on `development`)** — Sokoban-style multi-room push puzzle (`Easy` 3 rooms 6×6, `Hard` 3 rooms 7×7, `Endless` rising rooms) with reverse-pull generation and BFS-optimal `par`.
 
-**Status (2026-12-20):** all beta-3 scope is on `development`, both hosts are smoke-tested, and all ranked modes have signed-in dev entries. The remaining release gate (#17) is the public docs/site deploy, prod deploy + signed-in smoke, daily challenge smoke, milestone close-out, and the `beta-3` tag (gated on Ian's approval).
+**Status (2026-12-21):** beta-3 shipped — `beta-3` tagged and released, prod API `00004-g64` serving all ten cartridges with the Secret Manager daily secret, both-host prod smoke and daily confirmed, site deployed, and `await-arcade-opencode@0.3.0` live on npm. Post-beta-3 work is #14 hardening plus policy/French sign-off.
 
 ## Later
 

@@ -365,15 +365,15 @@ from that file.
 
 ## Current state and next steps
 
-- Dev and prod Cloud Run + Firestore are live. Dev `/v1/games` serves all ten
-  cartridges; prod still runs the beta-2 revision with four cartridges until
-  the beta-3 prod deploy. Ranked submission, replay verification, boards,
-  GitHub Device Flow, daily challenge, XP/medals/rank, ghost practice, and
-  account deletion are implemented and covered by the local HTTP tests below.
-- Beta-3 release gate (#17): deploy prod from `main` (keeping the
-  `await-arcade-daily-secret:latest` Secret Manager reference), run one
-  signed-in smoke per host plus a daily smoke, publish the release assets, and
-  close the milestone.
+- Dev and prod Cloud Run + Firestore are live; both serve all ten cartridges.
+  Prod runs revision `await-arcade-api-00004-g64` since the beta-3 release
+  (2026-12-21), keeping the `await-arcade-daily-secret:latest` Secret Manager
+  reference. Ranked submission, replay verification, boards, GitHub Device
+  Flow, daily challenge, XP/medals/rank, ghost practice, and account deletion
+  are implemented and covered by the local HTTP tests below.
+- Beta-3 is released: `beta-3` tag/GitHub release, site deploy, both-host
+  signed-in prod smoke + daily smoke, and npm `await-arcade-opencode@0.3.0`
+  are complete; #17 and the beta-3 milestone are closed.
 - Post-beta-2 hardening (#14) remains: Firestore emulator store conformance,
   live second-account deletion, two-player top-50 verification, CORS/rate-limit
   behavior through Firebase Hosting, uptime/error monitoring, and a hard-cap
