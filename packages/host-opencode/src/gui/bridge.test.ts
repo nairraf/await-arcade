@@ -94,6 +94,7 @@ describe("window bridge handler", () => {
       rpc: vi.fn(async () => ({ ok: false, status: 500, error: "rpc.internal" })),
     })
     await failed.handler({ type: "rpc:req", id: 1, method: "daily", input: {} })
+    expect(failed.rpc).toHaveBeenCalledTimes(1)
     expect(failed.sent).toEqual([
       { type: "rpc:res", id: 1, ok: false, error: "rpc.internal" },
     ])
@@ -102,6 +103,7 @@ describe("window bridge handler", () => {
       rpc: vi.fn(async () => ({ ok: false, status: 503 })),
     })
     await statusOnly.handler({ type: "rpc:req", id: 2, method: "daily", input: {} })
+    expect(statusOnly.rpc).toHaveBeenCalledTimes(1)
     expect(statusOnly.sent).toEqual([
       { type: "rpc:res", id: 2, ok: false, error: "RPC daily failed (HTTP 503)" },
     ])
@@ -112,8 +114,75 @@ describe("window bridge handler", () => {
       }),
     })
     await thrown.handler({ type: "rpc:req", id: 4, method: "board", input: {} })
+    expect(thrown.rpc).toHaveBeenCalledTimes(1)
     expect(thrown.sent).toEqual([
       { type: "rpc:res", id: 4, ok: false, error: "network down" },
+    ])
+  })
+
+  it("retries briefly while OpenCode lazily re-registers the plugin server half", async () => {
+    vi.useFakeTimers()
+    try {
+      const unavailable: RpcResponseLike = {
+        ok: false,
+        status: 400,
+        error: "RPC is unavailable: await-arcade.api",
+      }
+      const rpc = vi
+        .fn()
+        .mockResolvedValueOnce(unavailable)
+        .mockResolvedValueOnce(unavailable)
+        .mockResolvedValueOnce({ ok: true, status: 200, json: { output: { ok: true } } })
+      const h = makeHarness({ rpc })
+      const pending = h.handler({ type: "rpc:req", id: 5, method: "submit", input: {} })
+      await vi.advanceTimersByTimeAsync(150)
+      expect(rpc).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(300)
+      await pending
+      expect(rpc).toHaveBeenCalledTimes(3)
+      expect(h.sent).toEqual([
+        { type: "rpc:res", id: 5, ok: true, result: { ok: true } },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("retries thrown unavailable RPC errors and surfaces the final failure", async () => {
+    vi.useFakeTimers()
+    try {
+      const rpc = vi.fn(async () => {
+        throw new Error("RPC is unavailable: await-arcade.api")
+      })
+      const h = makeHarness({ rpc })
+      const pending = h.handler({ type: "rpc:req", id: 6, method: "submit", input: {} })
+      await vi.advanceTimersByTimeAsync(2_050)
+      await pending
+      expect(rpc).toHaveBeenCalledTimes(5)
+      expect(h.sent).toEqual([
+        { type: "rpc:res", id: 6, ok: false, error: "RPC is unavailable: await-arcade.api" },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not retry unavailable errors for another API id", async () => {
+    const rpc = vi.fn(async () => ({
+      ok: false,
+      status: 400,
+      error: "RPC is unavailable: await-arcade-dev.api",
+    }))
+    const h = makeHarness({ rpc })
+    await h.handler({ type: "rpc:req", id: 8, method: "daily", input: {} })
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(h.sent).toEqual([
+      {
+        type: "rpc:res",
+        id: 8,
+        ok: false,
+        error: "RPC is unavailable: await-arcade-dev.api",
+      },
     ])
   })
 
