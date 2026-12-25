@@ -380,6 +380,13 @@ from that file.
   Run, Firestore, or Antigravity change; prod API remains `00004-g64`. Release
   artifact `await-arcade-beta-3-patch-1`, tag `beta-3-patch-1`, npm
   `await-arcade-opencode@0.3.1`.
+- **Beta-3 patch 2 (`0.3.2`, 2026-12-25):** root `package.json` is the single
+  app-version source for the shell footer (`v0.3.2`), built `plugin.toml`/dev
+  manifest, `package-release` defaults, and workflow artifact name. Includes
+  patch 1's OpenCode RPC retry; no Cloud Run/Firestore/Antigravity change; prod
+  API remains `00004-g64`. Release artifact
+  `await-arcade-beta-3-patch-2`, tag `beta-3-patch-2`, npm
+  `await-arcade-opencode@0.3.2`.
 - Post-beta-2 hardening (#14) remains: Firestore emulator store conformance,
   live second-account deletion, two-player top-50 verification, CORS/rate-limit
   behavior through Firebase Hosting, uptime/error monitoring, and a hard-cap

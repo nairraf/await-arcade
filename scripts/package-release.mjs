@@ -19,16 +19,16 @@ const root = join(here, "..")
 const packageVersion = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version
 const version = process.env.RELEASE_VERSION || packageVersion
 const requestedName = process.env.RELEASE_NAME
+const releaseNames = {
+  "0.3.2": "await-arcade-beta-3-patch-2",
+  "0.3.1": "await-arcade-beta-3-patch-1",
+  "0.3.0": "await-arcade-beta-3",
+  "0.2.0": "await-arcade-beta-2",
+}
 const releaseName =
   requestedName && requestedName.length > 0
     ? requestedName
-    : version === "0.3.1"
-      ? "await-arcade-beta-3-patch-1"
-      : version === "0.3.0"
-        ? "await-arcade-beta-3"
-        : version === "0.2.0"
-          ? "await-arcade-beta-2"
-          : `await-arcade-${version}`
+    : (releaseNames[version] ?? `await-arcade-${version}`)
 const releaseRoot = resolve(root, "dist-release")
 const out = resolve(releaseRoot, releaseName)
 

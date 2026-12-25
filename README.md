@@ -38,7 +38,7 @@ Signed-in play is replay-verified on the hosted boards.
 OpenCode Desktop 2.6.4+ can install the plugin from npm (OpenCode only):
 
 ```sh
-opencode plugin add await-arcade-opencode@0.3.1
+opencode plugin add await-arcade-opencode@0.3.2
 ```
 
 Run `opencode service restart` after installing or removing the package (on
@@ -48,18 +48,18 @@ click **Reload**. Use the release installer below for Antigravity or to install
 both hosts. If you previously installed the OpenCode plugin via the tarball
 installer, remove `~/.config/opencode/plugins/await-arcade` first so OpenCode
 does not see two copies of the plugin. Remove the npm package with `opencode
-plugin remove await-arcade-opencode@0.3.1` (match the specifier you added).
+plugin remove await-arcade-opencode@0.3.2` (match the specifier you added).
 
 ### Release installer
 
-Download and extract the beta-3 patch 1 tarball and checksum from the
+Download and extract the beta-3 patch 2 tarball and checksum from the
 [GitHub Releases page](https://github.com/nairraf/await-arcade/releases), then run
 the installer:
 
 ```sh
-shasum -a 256 -c await-arcade-beta-3-patch-1.tar.gz.sha256
-tar -xzf await-arcade-beta-3-patch-1.tar.gz
-node await-arcade-beta-3-patch-1/install.mjs --verify
+shasum -a 256 -c await-arcade-beta-3-patch-2.tar.gz.sha256
+tar -xzf await-arcade-beta-3-patch-2.tar.gz
+node await-arcade-beta-3-patch-2/install.mjs --verify
 ```
 
 It installs both hosts, merges the Antigravity config, preserves existing auth
@@ -74,10 +74,10 @@ Antigravity's sidecar SDK is currently macOS-first.
 Useful flags:
 
 ```sh
-node await-arcade-beta-3-patch-1/install.mjs --opencode-only
-node await-arcade-beta-3-patch-1/install.mjs --antigravity-only
-node await-arcade-beta-3-patch-1/install.mjs --home /tmp/arcade-test
-node await-arcade-beta-3-patch-1/install.mjs --dry-run
+node await-arcade-beta-3-patch-2/install.mjs --opencode-only
+node await-arcade-beta-3-patch-2/install.mjs --antigravity-only
+node await-arcade-beta-3-patch-2/install.mjs --home /tmp/arcade-test
+node await-arcade-beta-3-patch-2/install.mjs --dry-run
 ```
 
 ### From source
@@ -96,7 +96,7 @@ installer copies self-contained files instead.
 Close the Antigravity pane first. From the extracted release:
 
 ```sh
-node await-arcade-beta-3-patch-1/install.mjs --uninstall --yes
+node await-arcade-beta-3-patch-2/install.mjs --uninstall --yes
 ```
 
 This removes the OpenCode plugin, Antigravity sidecar, Antigravity config entry
@@ -260,16 +260,16 @@ To produce a release tarball:
 npm run package:release
 ```
 
-This writes `dist-release/await-arcade-beta-3-patch-1.tar.gz`, its checksum, and the
+This writes `dist-release/await-arcade-beta-3-patch-2.tar.gz`, its checksum, and the
 unpacked release directory containing `install.mjs`. The version comes from the
-root `package.json` (currently `0.3.1`, which maps to the
-`await-arcade-beta-3-patch-1` release name); the shell footer and built
+root `package.json` (currently `0.3.2`, which maps to the
+`await-arcade-beta-3-patch-2` release name); the shell footer and built
 `plugin.toml` read the same field. Bump that field with `npm version x.y.z
 --no-git-tag-version` for a release (which also updates `package-lock.json`);
 override with `RELEASE_VERSION` (and `RELEASE_NAME` when the artifact should not
-follow the version). `0.3.0` still maps to `await-arcade-beta-3`. Patch 1 is a host-only
-OpenCode fix: it retries an RPC that lands while OpenCode re-registers a plugin
-after idle location eviction; the API and Antigravity host are unchanged.
+follow the version). `0.3.0` still maps to `await-arcade-beta-3`. Patch 2 makes the root `package.json` version the shell footer, plugin, and
+release source (showing `v0.3.2`) and includes patch 1's host-only OpenCode RPC
+retry; the API and Antigravity host are unchanged.
 
 To publish `site/` to Firebase Hosting:
 
