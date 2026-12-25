@@ -387,6 +387,14 @@ from that file.
   API remains `00004-g64`. Release artifact
   `await-arcade-beta-3-patch-2`, tag `beta-3-patch-2`, npm
   `await-arcade-opencode@0.3.2`.
+- **Beta-3 patch 3 (`0.3.3`, 2026-12-25):** fresh npm-only OpenCode installs had
+  no installer `config.json` and fell back to `http://127.0.0.1:8787`
+  (`ECONNREFUSED` on sign-in/best/daily). `apiUrl()` now accepts a caller
+  fallback; production OpenCode/Antigravity default to
+  `https://api.awaitarcade.com` (dev stays localhost). Includes patches 1-2; no
+  Cloud Run/Firestore change; prod API remains `00004-g64` (Antigravity sidecar default URL is also fixed).
+  Release artifact `await-arcade-beta-3-patch-3`, tag `beta-3-patch-3`, npm
+  `await-arcade-opencode@0.3.3`.
 - Post-beta-2 hardening (#14) remains: Firestore emulator store conformance,
   live second-account deletion, two-player top-50 verification, CORS/rate-limit
   behavior through Firebase Hosting, uptime/error monitoring, and a hard-cap

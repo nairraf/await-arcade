@@ -20,6 +20,7 @@ const packageVersion = JSON.parse(readFileSync(join(root, "package.json"), "utf8
 const version = process.env.RELEASE_VERSION || packageVersion
 const requestedName = process.env.RELEASE_NAME
 const releaseNames = {
+  "0.3.3": "await-arcade-beta-3-patch-3",
   "0.3.2": "await-arcade-beta-3-patch-2",
   "0.3.1": "await-arcade-beta-3-patch-1",
   "0.3.0": "await-arcade-beta-3",

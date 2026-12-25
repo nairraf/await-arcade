@@ -72,7 +72,9 @@ talking to the backend.
 
 **Patch 1 (2026-12-25):** beta-3 patch 1 (`0.3.1`, `await-arcade-beta-3-patch-1`) is a host-only OpenCode fix — the window bridge retries the first RPC while OpenCode re-registers a location after 60-minute idle eviction, preventing a lost submit/start. No API, Firestore, or Antigravity changes.
 
-**Patch 2 (2026-12-25):** beta-3 patch 2 (`0.3.2`, `await-arcade-beta-3-patch-2`) makes root `package.json` the single app-version source — the shell footer now shows `v0.3.2`, host `plugin.toml`/dev manifests and `package-release` read the same field, and the workflow derives the artifact name. Includes patch 1; no API/Firestore/Antigravity changes; beta-4 remains reserved for larger work.
+**Patch 2 (2026-12-25):** beta-3 patch 2 (`0.3.2`, `await-arcade-beta-3-patch-2`) makes root `package.json` the single app-version source — the shell footer shows `v0.3.2`, host `plugin.toml`/dev manifests and `package-release` read the same field, and the workflow derives the artifact name.
+
+**Patch 3 (2026-12-25):** beta-3 patch 3 (`0.3.3`, `await-arcade-beta-3-patch-3`) fixes fresh npm-only installs by defaulting production OpenCode/Antigravity hosts to `https://api.awaitarcade.com` when no installer `config.json` exists (dev builds stay localhost). Includes patches 1-2; no API/Cloud Run/Firestore changes; production Antigravity sidecar also defaults to the prod URL when no installer config exists; beta-4 remains reserved for larger work.
 
 ## Later
 

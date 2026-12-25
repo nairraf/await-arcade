@@ -13,20 +13,21 @@ The plugin is published as `await-arcade-opencode` for OpenCode Desktop 2.6.4+
 and discovers through the `opencode-plugin` keyword. From a recent OpenCode CLI:
 
 ```sh
-opencode plugin add await-arcade-opencode@0.3.2
+opencode plugin add await-arcade-opencode@0.3.3
 opencode plugin list
 ```
 
 Run `opencode service restart` after installing or removing the package (on
 macOS, Cmd-Q does not stop OpenCode's background service), then approve the
 plugin under **Settings > Extensions > Plugins** (it requests `embeds` and
-`server-rpc`) and use **Reload** there. The npm package installs only OpenCode;
+`server-rpc`) and use **Reload** there. The npm package installs only OpenCode
+and defaults to `https://api.awaitarcade.com` when no local `config.json` exists;
 use the release installer below for Antigravity or to install both hosts.
 
 Remove the npm package with the same specifier you added:
 
 ```sh
-opencode plugin remove await-arcade-opencode@0.3.2
+opencode plugin remove await-arcade-opencode@0.3.3
 ```
 
 If you previously installed the OpenCode plugin via the tarball installer,
@@ -72,10 +73,15 @@ plugin.
 
 ## Troubleshooting
 
+- **`RPC call failed` / `ECONNREFUSED` on a fresh npm-only install:** npm installs
+  have no installer-written `config.json`; 0.3.2 fell back to
+  `http://127.0.0.1:8787`. Version 0.3.3 defaults production builds to
+  `https://api.awaitarcade.com` (dev stays localhost); update to
+  `await-arcade-opencode@0.3.3` or write `config.json` with the prod URL.
 - **`RPC is unavailable: await-arcade.api` after leaving a game open:** OpenCode
   evicts idle location services after 60 minutes and lazily re-registers plugins on
   the next request. Version 0.3.0 could lose that first RPC before the handler was
-  registered; 0.3.1+ retries briefly. Update to `await-arcade-opencode@0.3.2` (or
+  registered; 0.3.1+ retries briefly. Update to `await-arcade-opencode@0.3.3` (or
   rebuild/reload a source install) and retry the action.
 - **`Browser Engine failed to start` / the panel keeps reloading on OpenCode
   2.6.6:** OpenCode 2.6.6 changed `Embeds.Message` draining to a 60-second
@@ -139,6 +145,6 @@ Use `--keep-data` to preserve auth/settings, or omit `--opencode-only` to remove
 both hosts. The uninstaller removes the plugin, Antigravity config/project, local
 auth, queue, and sidecar data; it never touches the GitHub account or this repo.
 If you installed via npm instead, remove it with
-`opencode plugin remove await-arcade-opencode@0.3.2` (matching the specifier you
+`opencode plugin remove await-arcade-opencode@0.3.3` (matching the specifier you
 added). Run `opencode service restart` after either removal so the background
 service unloads the plugin.
