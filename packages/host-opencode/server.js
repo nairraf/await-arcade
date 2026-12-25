@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { createHostSession, stateDir } from "@await-arcade/api-client"
-import { pluginId } from "./src/profile.js"
+import { apiUrl, createHostSession, LOCAL_API_URL, PROD_API_URL, stateDir } from "@await-arcade/api-client"
+import { isDev, pluginId } from "./src/profile.js"
 import { Api } from "./src/rpc.js"
 
 /**
@@ -12,6 +12,10 @@ import { Api } from "./src/rpc.js"
 const QUEUE_KEY = "submit.queue"
 const HOST = "opencode"
 const STATE_DIR = stateDir(pluginId)
+// npm installs have no installer-written config.json; default prod builds to the
+// hosted API instead of localhost. Dev builds keep the local-verifier default.
+const DEFAULT_API_URL = isDev ? LOCAL_API_URL : PROD_API_URL
+const BASE_URL = apiUrl(STATE_DIR, DEFAULT_API_URL)
 
 // OpenCode 2.6.4 validates RPC outputs as strict JSON values. The session layer
 // represents "no best yet" as `{ best: undefined }`, which is not a valid JSON
@@ -41,6 +45,7 @@ export default {
       host: HOST,
       playerId,
       stateDir: STATE_DIR,
+      baseUrl: BASE_URL,
       readQueue: async () => (await ctx.storage.get(QUEUE_KEY)) ?? [],
       writeQueue: async (items) => {
         await ctx.storage.set(QUEUE_KEY, items)

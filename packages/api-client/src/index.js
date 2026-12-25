@@ -178,4 +178,4 @@ export function createArcadeClient(options) {
   }
 }
 
-export { createHostSession, stateDir, apiUrl } from "./session.js"
+export { createHostSession, stateDir, apiUrl, LOCAL_API_URL, PROD_API_URL } from "./session.js"
