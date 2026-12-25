@@ -15,14 +15,18 @@ import { fileURLToPath } from "node:url"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, "..")
-const version = process.env.RELEASE_VERSION ?? "0.3.0"
+const version = process.env.RELEASE_VERSION ?? "0.3.1"
+const requestedName = process.env.RELEASE_NAME
 const releaseName =
-  process.env.RELEASE_NAME ??
-  (version === "0.3.0"
-    ? "await-arcade-beta-3"
-    : version === "0.2.0"
-      ? "await-arcade-beta-2"
-      : `await-arcade-${version}`)
+  requestedName && requestedName.length > 0
+    ? requestedName
+    : version === "0.3.1"
+      ? "await-arcade-beta-3-patch-1"
+      : version === "0.3.0"
+        ? "await-arcade-beta-3"
+        : version === "0.2.0"
+          ? "await-arcade-beta-2"
+          : `await-arcade-${version}`
 const releaseRoot = resolve(root, "dist-release")
 const out = resolve(releaseRoot, releaseName)
 

@@ -30,9 +30,9 @@
     </header>
 
     <main id="main" class="wrap policy">
-      <p class="kicker">Beta 3 · install</p>
+      <p class="kicker">Beta 3 · patch 1 · install</p>
       <h1>Install Await Arcade</h1>
-      <p class="updated">Last updated: 21 December 2026</p>
+      <p class="updated">Last updated: 25 December 2026</p>
 
       <p>
         Takes about a minute. Guest play works immediately without signing in, and the same
@@ -49,13 +49,13 @@
 
       <h2>Release install</h2>
       <p>
-        Download the beta-3 tarball and checksum from the
+        Download the beta-3 patch 1 tarball and checksum from the
         <a href="https://github.com/nairraf/await-arcade/releases">GitHub Releases page</a>,
         then:
       </p>
-      <pre class="code"><code>shasum -a 256 -c await-arcade-beta-3.tar.gz.sha256
-tar -xzf await-arcade-beta-3.tar.gz
-node await-arcade-beta-3/install.mjs --verify</code></pre>
+      <pre class="code"><code>shasum -a 256 -c await-arcade-beta-3-patch-1.tar.gz.sha256
+tar -xzf await-arcade-beta-3-patch-1.tar.gz
+node await-arcade-beta-3-patch-1/install.mjs --verify</code></pre>
       <p>
         It copies self-contained bundles into OpenCode Desktop and/or Antigravity, preserves any
         existing logins and config, won’t touch your projects, and sets
@@ -72,14 +72,14 @@ node await-arcade-beta-3/install.mjs --verify</code></pre>
         OpenCode Desktop 2.6.4+ can install the plugin directly from npm. This installs OpenCode
         only; use the release installer above for Antigravity or to install both hosts.
       </p>
-      <pre class="code"><code>opencode plugin add await-arcade-opencode@0.3.0
+      <pre class="code"><code>opencode plugin add await-arcade-opencode@0.3.1
 opencode plugin list</code></pre>
       <p>
         Run <code>opencode service restart</code> after installing or removing the package (on
         macOS, Cmd-Q does not stop OpenCode’s background service), then approve
         <strong>Await Arcade</strong> under <strong>Settings &gt; Extensions &gt; Plugins</strong>
         (<code>embeds</code>, <code>server-rpc</code>) and click <strong>Reload</strong>. Remove it
-        with <code>opencode plugin remove await-arcade-opencode@0.3.0</code> (match the specifier
+        with <code>opencode plugin remove await-arcade-opencode@0.3.1</code> (match the specifier
         you added). If you previously used the tarball installer, remove
         <code>~/.config/opencode/plugins/await-arcade</code> first so OpenCode does not see two
         copies of the plugin.
@@ -122,7 +122,8 @@ AWAIT_ARCADE_API_URL=https://api.awaitarcade.com \
       <ul>
         <li><strong>The pane shows JavaScript as text:</strong> rebuild with <code>npm run build:hosts</code>, then close and reopen the Antigravity pane.</li>
         <li><strong>Await Arcade is missing from OpenCode:</strong> run <code>opencode service restart</code> (Cmd-Q on macOS does not stop the background service), then approve/reload the plugin under Settings &gt; Extensions &gt; Plugins.</li>
-        <li><strong>OpenCode shows “Browser Engine failed to start”:</strong> OpenCode Desktop 2.6.6 changed embedded-plugin message draining to a 60-second DevTools wait while its browser engine expects an answer within 5 seconds. The beta-3 plugin sends a 2-second heartbeat to work around this; rebuild and approve/reload the plugin. If you see it on an older build, update to beta-3 or use Antigravity until OpenCode fixes the embed drain upstream.</li>
+        <li><strong>OpenCode shows “Browser Engine failed to start”:</strong> OpenCode Desktop 2.6.6 changed embedded-plugin message draining to a 60-second DevTools wait while its browser engine expects an answer within 5 seconds. The beta-3 plugin sends a 2-second heartbeat to work around this; rebuild and approve/reload the plugin. If you see it on an older build, update to beta-3 patch 1 or use Antigravity until OpenCode fixes the embed drain upstream.</li>
+        <li><strong>“RPC is unavailable: await-arcade.api” after a long idle:</strong> OpenCode evicts idle location services after 60 minutes; 0.3.1 retries the first plugin RPC while the location re-registers. Update to 0.3.1 and reload the plugin.</li>
         <li><strong>Sign-in expired:</strong> open the account panel, sign out, and sign in again.</li>
         <li><strong>API offline:</strong> play locally as a guest. Queued ranked submissions retry without double-submitting.</li>
         <li><strong>Old scores after an update:</strong> game versions can invalidate old replays; local bests reset on a version bump.</li>
@@ -132,7 +133,7 @@ AWAIT_ARCADE_API_URL=https://api.awaitarcade.com \
       <p>
         Close the Antigravity pane first. From the extracted release folder:
       </p>
-      <pre class="code"><code>node await-arcade-beta-3/install.mjs --uninstall --yes</code></pre>
+      <pre class="code"><code>node await-arcade-beta-3-patch-1/install.mjs --uninstall --yes</code></pre>
       <p>
         This removes the OpenCode plugin, Antigravity sidecar, Antigravity config entry and
         project, local auth, queue, and sidecar data. It does not delete your GitHub account,
@@ -144,7 +145,7 @@ AWAIT_ARCADE_API_URL=https://api.awaitarcade.com \
         only one host, add <code>--opencode-only</code> or <code>--antigravity-only</code>.
       </p>
       <p>
-        If you no longer have the release folder, redownload the beta tarball and run the same
+        If you no longer have the release folder, redownload the beta-3 patch 1 tarball and run the same
         command. Manual fallback: remove
         <code>~/.config/opencode/plugins/await-arcade</code> and
         <code>~/.gemini/config/sidecars/await-arcade</code>, remove the

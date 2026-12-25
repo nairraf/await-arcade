@@ -13,7 +13,7 @@ The plugin is published as `await-arcade-opencode` for OpenCode Desktop 2.6.4+
 and discovers through the `opencode-plugin` keyword. From a recent OpenCode CLI:
 
 ```sh
-opencode plugin add await-arcade-opencode@0.3.0
+opencode plugin add await-arcade-opencode@0.3.1
 opencode plugin list
 ```
 
@@ -26,7 +26,7 @@ use the release installer below for Antigravity or to install both hosts.
 Remove the npm package with the same specifier you added:
 
 ```sh
-opencode plugin remove await-arcade-opencode@0.3.0
+opencode plugin remove await-arcade-opencode@0.3.1
 ```
 
 If you previously installed the OpenCode plugin via the tarball installer,
@@ -72,6 +72,11 @@ plugin.
 
 ## Troubleshooting
 
+- **`RPC is unavailable: await-arcade.api` after leaving a game open:** OpenCode
+  evicts idle location services after 60 minutes and lazily re-registers plugins on
+  the next request. Version 0.3.0 could lose that first RPC before the handler was
+  registered; 0.3.1 retries briefly. Update to `await-arcade-opencode@0.3.1` (or
+  rebuild/reload a source install) and retry the action.
 - **`Browser Engine failed to start` / the panel keeps reloading on OpenCode
   2.6.6:** OpenCode 2.6.6 changed `Embeds.Message` draining to a 60-second
   `Runtime.evaluate` `awaitPromise` CDP call, while the browser-engine transport
@@ -132,6 +137,6 @@ Use `--keep-data` to preserve auth/settings, or omit `--opencode-only` to remove
 both hosts. The uninstaller removes the plugin, Antigravity config/project, local
 auth, queue, and sidecar data; it never touches the GitHub account or this repo.
 If you installed via npm instead, remove it with
-`opencode plugin remove await-arcade-opencode@0.3.0` (matching the specifier you
+`opencode plugin remove await-arcade-opencode@0.3.1` (matching the specifier you
 added). Run `opencode service restart` after either removal so the background
 service unloads the plugin.

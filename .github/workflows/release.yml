@@ -6,11 +6,11 @@ on:
       version:
         description: Release version
         required: true
-        default: 0.3.0
+        default: 0.3.1
       release_name:
-        description: Release artifact name
-        required: true
-        default: await-arcade-beta-3
+        description: Release artifact name (leave empty to derive from version)
+        required: false
+        default: ""
 
 permissions:
   contents: read

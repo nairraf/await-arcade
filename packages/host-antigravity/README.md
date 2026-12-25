@@ -6,11 +6,11 @@ wrapped in an aux-pane page.
 
 ## Install
 
-The beta-3 release installer is the normal path:
+The beta-3 patch 1 release installer is the normal path:
 
 ```sh
-tar -xzf await-arcade-beta-3.tar.gz
-node await-arcade-beta-3/install.mjs --antigravity-only --verify
+tar -xzf await-arcade-beta-3-patch-1.tar.gz
+node await-arcade-beta-3-patch-1/install.mjs --antigravity-only --verify
 ```
 
 Omit `--antigravity-only` to install both hosts. It creates
@@ -54,7 +54,7 @@ because Antigravity’s `plugin://` page handler returns 500 for it.
 ## Uninstall
 
 ```sh
-node await-arcade-beta-3/install.mjs --uninstall --yes --antigravity-only
+node await-arcade-beta-3-patch-1/install.mjs --uninstall --yes --antigravity-only
 ```
 
 Use `--keep-data` to preserve auth/settings, or omit `--antigravity-only` to

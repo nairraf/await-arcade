@@ -70,6 +70,8 @@ talking to the backend.
 
 **Status (2026-12-21):** beta-3 shipped — `beta-3` tagged and released, prod API `00004-g64` serving all ten cartridges with the Secret Manager daily secret, both-host prod smoke and daily confirmed, site deployed, and `await-arcade-opencode@0.3.0` live on npm. Post-beta-3 work is #14 hardening plus policy/French sign-off.
 
+**Patch (2026-12-25):** beta-3 patch 1 (`0.3.1`, `await-arcade-beta-3-patch-1`) is a host-only OpenCode fix — the window bridge retries the first RPC while OpenCode re-registers a location after 60-minute idle eviction, preventing a lost submit/start. No API, Firestore, or Antigravity changes; beta-4 remains reserved for larger work.
+
 ## Later
 
 - Async **Missile Defense**: attacker builds a wave, defender plays it.
