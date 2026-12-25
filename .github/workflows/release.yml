@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version
-        required: true
-        default: 0.3.1
+        description: Release version (leave empty to use root package.json)
+        required: false
+        default: ""
       release_name:
         description: Release artifact name (leave empty to derive from version)
         required: false
@@ -27,13 +27,14 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
-      - run: npm run package:release
+      - id: package
+        run: npm run package:release
         env:
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_NAME: ${{ inputs.release_name }}
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.release_name }}
+          name: ${{ steps.package.outputs.release_name }}
           path: |
             dist-release/*.tar.gz
             dist-release/*.sha256

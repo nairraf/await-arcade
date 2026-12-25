@@ -261,10 +261,13 @@ npm run package:release
 ```
 
 This writes `dist-release/await-arcade-beta-3-patch-1.tar.gz`, its checksum, and the
-unpacked release directory containing `install.mjs`. The version defaults to
-`0.3.1`, which maps to the `await-arcade-beta-3-patch-1` release name; override it
-with `RELEASE_VERSION` (and `RELEASE_NAME` when the artifact should not follow the
-version). `0.3.0` still maps to `await-arcade-beta-3`. Patch 1 is a host-only
+unpacked release directory containing `install.mjs`. The version comes from the
+root `package.json` (currently `0.3.1`, which maps to the
+`await-arcade-beta-3-patch-1` release name); the shell footer and built
+`plugin.toml` read the same field. Bump that field with `npm version x.y.z
+--no-git-tag-version` for a release (which also updates `package-lock.json`);
+override with `RELEASE_VERSION` (and `RELEASE_NAME` when the artifact should not
+follow the version). `0.3.0` still maps to `await-arcade-beta-3`. Patch 1 is a host-only
 OpenCode fix: it retries an RPC that lands while OpenCode re-registers a plugin
 after idle location eviction; the API and Antigravity host are unchanged.
 

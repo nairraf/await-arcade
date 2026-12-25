@@ -22,6 +22,7 @@ import { formatDailyScore, formatDuration, formatScore, isBetter, scoreLabel } f
 import { LocalHost } from "./host"
 import { hasTurnClock, rankingHint, ranksByMoves, showsClock, showsServerTime } from "./ranking"
 import { styles } from "./styles"
+import { ARCADE_VERSION } from "./version"
 import {
   autoPauseLabel,
   countdownLabel,
@@ -222,7 +223,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
           : host.name
   const foot = el("footer", "arcade-foot")
   foot.append(
-    el("span", "", `Await Arcade v0.1 · ${online ? "online leaderboards" : "local scores"}`),
+    el("span", "", `Await Arcade v${ARCADE_VERSION} · ${online ? "online leaderboards" : "local scores"}`),
     el("span", "arcade-foot-host", `Host: ${hostLabel}`),
     el("span", "", "Replay-verified runs"),
   )

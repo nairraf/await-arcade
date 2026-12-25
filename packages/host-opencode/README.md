@@ -97,7 +97,9 @@ npm run build --workspace @await-arcade/host-opencode
 
 This writes the generated plugin folder (`gui/plugin.toml`, `gui/init.js`,
 `gui/embed-html.js`) and the bundled server half at `dist/server.js`. The GUI
-folder is a build output and is gitignored.
+folder is a build output and is gitignored. The package version in `plugin.toml`
+comes from the root `package.json` (the same version shown in the shell footer
+and used by `npm run package:release`).
 
 - `gui/plugin.toml` declares the plugin (`contract = "1.22"`), capabilities
   `["embeds", "server-rpc"]`, and the global `storage` store.
