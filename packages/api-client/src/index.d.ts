@@ -6,6 +6,11 @@ import type {
   GhostRun,
   Replay,
   Score,
+  SeedBoard,
+  SeedQuery,
+  SeedStatus,
+  StartRunInput,
+  StartRunResult,
   SubmitResult,
 } from "@await-arcade/contract"
 
@@ -18,11 +23,9 @@ export interface ArcadeClientOptions {
   readonly getToken?: () => string | undefined
 }
 
-export interface StartRun {
-  readonly runId: string
-  readonly seed: number
-  readonly expiresAt?: number
-}
+export type StartRun = StartRunResult & { readonly runId: string }
+export type StartRunOptions = Omit<StartRunInput, "gameId" | "modeId">
+export type SeedQueryOptions = Omit<SeedQuery, "gameId" | "modeId" | "seed">
 
 export interface Board {
   readonly entries: BoardEntry[]
@@ -44,7 +47,7 @@ export interface DailyBoard extends Board {
 }
 
 export interface ArcadeClient {
-  start(gameId: string, modeId: string): Promise<StartRun>
+  start(gameId: string, modeId: string, options?: StartRunOptions): Promise<StartRun>
   submit(runId: string, replay: Replay): Promise<SubmitResult>
   board(gameId: string, modeId: string): Promise<Board>
   bestFor(gameId: string, modeId: string): Promise<Score | undefined>
@@ -62,6 +65,18 @@ export interface ArcadeClient {
   dailyStart(challengeId: string): Promise<DailyStart>
   dailyBoard(challengeId: string): Promise<DailyBoard>
   ghost(ghostId: string): Promise<GhostRun>
+  seedBoard(
+    gameId: string,
+    modeId: string,
+    seed: number,
+    options?: SeedQueryOptions,
+  ): Promise<SeedBoard>
+  seedStatus(
+    gameId: string,
+    modeId: string,
+    seed: number,
+    options?: SeedQueryOptions,
+  ): Promise<SeedStatus>
   profile(): Promise<ArcadeProfile>
   status(): Promise<{ readonly mode: "online"; readonly playerId: string }>
   me(): Promise<{ readonly player: PlayerProfile }>
@@ -89,7 +104,7 @@ export interface HostSession {
   refresh(): Promise<boolean>
   flush(): Promise<void>
   status(): Promise<Record<string, unknown>>
-  start(gameId: string, modeId: string): Promise<StartRun>
+  start(gameId: string, modeId: string, options?: StartRunOptions): Promise<StartRun>
   submit(runId: string, replay: Replay): Promise<SubmitResult>
   best(gameId: string, modeId: string): Promise<{ best: Score | undefined }>
   board(gameId: string, modeId: string): Promise<Board>
@@ -104,6 +119,18 @@ export interface HostSession {
   dailyStart(challengeId: string): Promise<DailyStart>
   dailyBoard(challengeId: string): Promise<DailyBoard>
   ghost(ghostId: string): Promise<GhostRun>
+  seedBoard(
+    gameId: string,
+    modeId: string,
+    seed: number,
+    options?: SeedQueryOptions,
+  ): Promise<SeedBoard>
+  seedStatus(
+    gameId: string,
+    modeId: string,
+    seed: number,
+    options?: SeedQueryOptions,
+  ): Promise<SeedStatus>
   profile(): Promise<ArcadeProfile>
   authStart(): Promise<unknown>
   authPoll(flowId: string): Promise<unknown>

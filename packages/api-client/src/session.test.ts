@@ -61,6 +61,38 @@ describe("host session queue", () => {
     expect(submitCalls).toBe(2)
   })
 
+  it("returns structured failure on 409 without queuing", async () => {
+    let queue: Array<{ runId: string; replay: unknown }> = []
+    let writes = 0
+    const session = createHostSession({
+      host: "test",
+      playerId: "conflict-player",
+      baseUrl: "http://arcade.test",
+      stateDir: tempDir(),
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({ ok: false, reason: "game version changed since this run started" }),
+          {
+            status: 409,
+            headers: { "content-type": "application/json" },
+          },
+        ),
+      readQueue: async () => [...queue],
+      writeQueue: async (items: readonly unknown[]) => {
+        writes += 1
+        queue = items as typeof queue
+      },
+    })
+
+    const result = await session.submit("run-409", { inputs: [] } as unknown as Replay)
+    expect(result).toEqual({
+      ok: false,
+      reason: "game version changed since this run started",
+    })
+    expect(queue).toHaveLength(0)
+    expect(writes).toBe(0)
+  })
+
   it("isolates stateDir by appName and resolves apiUrl from custom stateDir", async () => {
     const dir = tempDir()
     writeFileSync(join(dir, "config.json"), JSON.stringify({ apiUrl: "https://dev.arcade.test" }))

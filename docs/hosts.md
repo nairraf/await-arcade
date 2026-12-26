@@ -83,8 +83,11 @@ cached best, `GameHost.board` feeds both the cartridge's Board overlay and the
 top-bar Boards hub, and `GameHost.playerBest` supplies the player's rank and
 entry for the hub. The daily ladder uses `GameHost.daily`,
 `GameHost.startDaily`, and `GameHost.dailyBoard`; RPC methods `daily`,
-`dailyStart`, and `dailyBoard` mirror them. Auth is wired too: the server part
-owns `auth.opencode.json` in the native state directory, exposes
+`dailyStart`, and `dailyBoard` mirror them. Same-seed play uses
+`GameHost.start` with optional `seed`/`ghostId`/`anchored`,
+`GameHost.seedBoard`, and `GameHost.seedStatus`; RPC methods `seedBoard` and
+`seedStatus` mirror the read paths. Auth is wired too: the server part owns
+`auth.opencode.json` in the native state directory, exposes
 `authStatus`/`authStart`/`authPoll`/`authSignOut`, and the shell renders the
 GitHub device-code panel. Use the RPC methods for account actions.
 
@@ -107,8 +110,9 @@ Model: a **sidecar** process plus a **web UI extension**.
   `ANTIGRAVITY_EXECUTABLE_DATA_DIR` for non-secret sidecar cache and queue state.
 
 Remote bests and the leaderboard are wired through `/api/best`,
-`/api/board`, `/api/player-best`, `/api/daily`, `/api/daily-start`, and
-`/api/daily-board`. Auth is wired through
+`/api/board`, `/api/player-best`, `/api/daily`, `/api/daily-start`,
+`/api/daily-board`, `/api/seed-board`, and `/api/seed-status`; `/api/start`
+forwards optional `seed`/`ghostId`/`anchored`. Auth is wired through
 `/api/auth/status|start|poll|signout|delete`; the sidecar owns
 `auth.antigravity.json` and the shell shows the device code. Next: use
 `window.sidecar.agent.sendMessage` for "brief me on my run" style actions.
@@ -132,6 +136,12 @@ Both host server halves use `@await-arcade/api-client`.
   Boards hub, and `GameHost.playerBest` returns the player's own entry and rank
   for the hub. All are optional; a local host omits them and the shell stays
   local-only.
+- **Same-seed challenge:** `GameHost.start` accepts optional `seed`, `ghostId`,
+  and `anchored`, and forwards all `StartRunResult` fields (including
+  `gameVersion`, `seedKey`, `ranked`, and attempt counts). `GameHost.seedBoard`
+  and `GameHost.seedStatus` power the visible same-seed legend, pre-start card,
+  and top plays; local hosts omit them and hide seed play. Hosts keep seed bests
+  out of the all-time local cache (`!result.challengeId && !result.seedKey`).
 - **Boundary:** the renderer never calls the API and never holds a credential.
   The host server half owns the API client, the player identity, and (later) the
   auth token.

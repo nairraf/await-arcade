@@ -6,6 +6,7 @@ import type {
   GameMeta,
   Mode,
   Score,
+  TargetComparison,
 } from "@await-arcade/contract"
 import { el } from "@await-arcade/framework"
 import { formatScore } from "./format"
@@ -53,6 +54,40 @@ export function randomSeed(): number {
     return buffer[0]!
   }
   return Math.floor(Math.random() * 0xffffffff)
+}
+
+export const SEED_LEGEND =
+  "Play seed: starts the same board seed as that player's run. Your first run on a seed is your 1 ranked try on that seed's leaderboard; later runs on the same seed are Unranked."
+
+export function parseSeedInput(raw: string): number | undefined {
+  const value = raw.trim().replace(/^#/, "")
+  if (!/^(0|[1-9][0-9]{0,9})$/.test(value)) return undefined
+  const seed = Number(value)
+  return seed <= 0xffff_ffff ? seed : undefined
+}
+
+export function seedWarning(ranked: boolean): string {
+  return ranked
+    ? "Warning: starting consumes your 1 ranked try on this seed (even if you leave or restart). Later runs on this seed are unranked."
+    : "You already used your ranked try on this seed. This run is unranked — no seed leaderboard entry or XP."
+}
+
+export function targetComparisonLabel(
+  comparison: TargetComparison,
+  targetName?: string,
+): string {
+  const target = targetName ? `${targetName}'s run` : "that player's run"
+  const base =
+    comparison.outcome === "beat"
+      ? `Beat ${target}`
+      : comparison.outcome === "behind"
+        ? `Behind ${target}`
+        : `Tied ${target}`
+  return comparison.decidedByTiebreak ? `${base} (decided by server time)` : base
+}
+
+export function renderSeedLegend(): HTMLElement {
+  return el("div", "arcade-seed-legend", SEED_LEGEND)
 }
 
 export function countdownLabel(ms: number): string {
@@ -274,7 +309,7 @@ export function renderBoardRow(
   currentId?: string,
   extraClass = "",
   format: (score: Score, meta: GameMeta) => string = formatScore,
-  onPractice?: (item: BoardEntry) => void,
+  onPlaySeed?: (item: BoardEntry) => void,
 ): HTMLElement {
   const isYou = Boolean(currentId && item.playerId === currentId)
   const row = el(
@@ -305,12 +340,12 @@ export function renderBoardRow(
     player,
     el("span", "arcade-board-score", format(item.score, meta)),
   )
-  if (onPractice && item.ghostId) {
-    const practice = el("button", "arcade-btn arcade-btn-ghost arcade-board-practice", "Practice")
-    practice.type = "button"
-    practice.title = "Replay this run's seed as unranked practice"
-    practice.addEventListener("click", () => onPractice(item))
-    row.append(practice)
+  if (onPlaySeed && item.ghostId) {
+    const playSeed = el("button", "arcade-btn arcade-btn-ghost arcade-board-practice", "Play seed")
+    playSeed.type = "button"
+    playSeed.title = "Play this seed"
+    playSeed.addEventListener("click", () => onPlaySeed(item))
+    row.append(playSeed)
   }
   return row
 }

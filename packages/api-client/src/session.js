@@ -237,10 +237,10 @@ export function createHostSession(options) {
     refresh,
     flush,
     status,
-    async start(gameId, modeId) {
+    async start(gameId, modeId, options = {}) {
       await requireAuth()
       await flush()
-      return client.start(gameId, modeId)
+      return client.start(gameId, modeId, options)
     },
     async submit(runId, replay) {
       await requireAuth()
@@ -249,7 +249,7 @@ export function createHostSession(options) {
         await flush()
         return result
       } catch (error) {
-        if (error?.status === 422) {
+        if (error?.status === 422 || error?.status === 409) {
           return { ok: false, reason: error.message }
         }
         if (!(error?.status >= 400 && error?.status < 500)) {
@@ -297,6 +297,14 @@ export function createHostSession(options) {
     async ghost(ghostId) {
       await ensureAuth()
       return client.ghost(ghostId)
+    },
+    async seedBoard(gameId, modeId, seed, options = {}) {
+      await ensureAuth()
+      return client.seedBoard(gameId, modeId, seed, options)
+    },
+    async seedStatus(gameId, modeId, seed, options = {}) {
+      await requireAuth()
+      return client.seedStatus(gameId, modeId, seed, options)
     },
     async profile() {
       await ensureAuth()

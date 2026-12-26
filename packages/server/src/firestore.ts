@@ -9,6 +9,7 @@ import {
   type PlayerRecord,
   type RotateSessionInput,
   type RunRecord,
+  type SeedAttemptRecord,
   type SessionRecord,
   type StoreTx,
   type XpSummary,
@@ -55,6 +56,14 @@ export class FirestoreStore implements ArcadeStore {
     return this.db.collection("challengeAttempts").doc(`${challengeId}__${playerId}`)
   }
 
+  private seedAttemptDoc(seedKey: string, playerId: string) {
+    return this.db.collection("seedAttempts").doc(`${seedKey}__${playerId}`)
+  }
+
+  private seedEntryDoc(seedKey: string, playerId: string) {
+    return this.db.collection("seedBoards").doc(seedKey).collection("entries").doc(playerId)
+  }
+
   private ghostDoc(ghostId: string) {
     return this.db.collection("ghosts").doc(ghostId)
   }
@@ -78,6 +87,10 @@ export class FirestoreStore implements ArcadeStore {
       const runDoc = (runId: string) => this.runDoc(runId)
       const entryDoc = (boardId: string, playerId: string) => this.entryDoc(boardId, playerId)
       const boardDoc = (boardId: string) => this.boardDoc(boardId)
+      const seedAttemptDoc = (seedKey: string, playerId: string) =>
+        this.seedAttemptDoc(seedKey, playerId)
+      const seedEntryDoc = (seedKey: string, playerId: string) =>
+        this.seedEntryDoc(seedKey, playerId)
       const playerDoc = (playerId: string) => this.playerDoc(playerId)
       const ghostDoc = (ghostId: string) => this.ghostDoc(ghostId)
       const xpDoc = (playerId: string, gameId: string, day: string) =>
@@ -89,7 +102,7 @@ export class FirestoreStore implements ArcadeStore {
           return snapshot.exists ? (snapshot.data() as RunRecord) : undefined
         },
         async putRun(run) {
-          transaction.set(runDoc(run.runId), run)
+          transaction.set(runDoc(run.runId), { ...run, expireAt: new Date(run.expiresAt) })
         },
         async deleteRun(runId) {
           transaction.delete(runDoc(runId))
@@ -106,6 +119,20 @@ export class FirestoreStore implements ArcadeStore {
             { updatedAt: Date.now() },
             { merge: true },
           )
+        },
+        async getSeedAttempt(seedKey, playerId) {
+          const snapshot = await transaction.get(seedAttemptDoc(seedKey, playerId))
+          return snapshot.exists ? (snapshot.data() as SeedAttemptRecord) : undefined
+        },
+        async putSeedAttempt(attempt) {
+          transaction.set(seedAttemptDoc(attempt.seedKey, attempt.playerId), attempt)
+        },
+        async getSeedEntry(seedKey, playerId) {
+          const snapshot = await transaction.get(seedEntryDoc(seedKey, playerId))
+          return snapshot.exists ? (snapshot.data() as BoardEntry) : undefined
+        },
+        async putSeedEntry(seedKey, entry) {
+          transaction.set(seedEntryDoc(seedKey, entry.playerId), entry)
         },
         async putGhost(ghost) {
           transaction.set(ghostDoc(ghost.ghostId), ghost)
@@ -192,7 +219,18 @@ export class FirestoreStore implements ArcadeStore {
     entry?: BoardEntry,
     rankBy: "score" | "rankKey" = "score",
   ): Promise<number | undefined> {
-    const mine = entry ?? (await this.getEntry(boardId, playerId))
+    return this.rankInBoard("boards", boardId, playerId, scoreType, entry, rankBy)
+  }
+
+  private async rankInBoard(
+    collection: "boards" | "seedBoards",
+    boardId: string,
+    playerId: string,
+    scoreType: "higher" | "lower",
+    entry: BoardEntry | undefined,
+    rankBy: "score" | "rankKey",
+  ): Promise<number | undefined> {
+    const mine = entry ?? (await this.getEntryFrom(collection, boardId, playerId))
     if (!mine) return undefined
 
     const field = rankBy === "rankKey" ? "rankKey" : "score.value"
@@ -200,7 +238,7 @@ export class FirestoreStore implements ArcadeStore {
     if (value === undefined) return undefined
 
     const snapshot = await this.db
-      .collection("boards")
+      .collection(collection)
       .doc(boardId)
       .collection("entries")
       .where(field, rankBy === "rankKey" || scoreType === "lower" ? "<" : ">", value)
@@ -208,6 +246,59 @@ export class FirestoreStore implements ArcadeStore {
       .get()
 
     return snapshot.data().count + 1
+  }
+
+  private async getEntryFrom(
+    collection: "boards" | "seedBoards",
+    boardId: string,
+    playerId: string,
+  ): Promise<BoardEntry | undefined> {
+    const doc =
+      collection === "boards"
+        ? this.entryDoc(boardId, playerId)
+        : this.seedEntryDoc(boardId, playerId)
+    const snapshot = await doc.get()
+    return snapshot.exists ? (snapshot.data() as BoardEntry) : undefined
+  }
+
+  async getSeedAttempt(
+    seedKey: string,
+    playerId: string,
+  ): Promise<SeedAttemptRecord | undefined> {
+    const snapshot = await this.seedAttemptDoc(seedKey, playerId).get()
+    return snapshot.exists ? (snapshot.data() as SeedAttemptRecord) : undefined
+  }
+
+  async getSeedEntry(seedKey: string, playerId: string): Promise<BoardEntry | undefined> {
+    return this.getEntryFrom("seedBoards", seedKey, playerId)
+  }
+
+  async topSeed(
+    seedKey: string,
+    limit: number,
+    scoreType: "higher" | "lower",
+    rankBy: "score" | "rankKey" = "score",
+  ): Promise<BoardEntry[]> {
+    const field = rankBy === "rankKey" ? "rankKey" : "score.value"
+    const direction = rankBy === "rankKey" ? "asc" : scoreType === "lower" ? "asc" : "desc"
+    const snapshot = await this.db
+      .collection("seedBoards")
+      .doc(seedKey)
+      .collection("entries")
+      .orderBy(field, direction)
+      .limit(limit)
+      .get()
+    return snapshot.docs.map((doc) => doc.data() as BoardEntry)
+  }
+
+  async rankSeed(
+    seedKey: string,
+    playerId: string,
+    scoreType: "higher" | "lower",
+    entry?: BoardEntry,
+    rankBy: "score" | "rankKey" = "score",
+  ): Promise<number | undefined> {
+    return this.rankInBoard("seedBoards", seedKey, playerId, scoreType, entry, rankBy)
   }
 
   private playerDoc(playerId: string) {
@@ -307,12 +398,32 @@ export class FirestoreStore implements ArcadeStore {
     if (updated === "limited" || !updated) return updated
 
     // Board rows are denormalized for display; keep existing entries in sync.
-    const boards = await this.db.collection("boards").get()
+    const [boards, seedAttempts, ghosts] = await Promise.all([
+      this.db.collection("boards").get(),
+      this.db.collection("seedAttempts").where("playerId", "==", playerId).get(),
+      this.db.collection("ghosts").where("playerId", "==", playerId).get(),
+    ])
+    const seedEntries = await Promise.all(
+      seedAttempts.docs
+        .map((doc) => doc.data() as SeedAttemptRecord)
+        .filter((attempt) => attempt.hasEntry)
+        .map(async (attempt) => {
+          const entryRef = this.seedEntryDoc(attempt.seedKey, playerId)
+          const entry = await entryRef.get()
+          return entry.exists ? entryRef : undefined
+        }),
+    )
     const writer = this.db.bulkWriter()
     for (const board of boards.docs) {
       const entryRef = board.ref.collection("entries").doc(playerId)
       const entry = await entryRef.get()
       if (entry.exists) writer.set(entryRef, { displayName }, { merge: true })
+    }
+    for (const entryRef of seedEntries) {
+      if (entryRef) writer.set(entryRef, { displayName }, { merge: true })
+    }
+    for (const ghost of ghosts.docs) {
+      writer.set(ghost.ref, { displayName }, { merge: true })
     }
     await writer.close()
     return updated
@@ -538,13 +649,14 @@ export class FirestoreStore implements ArcadeStore {
     writer.delete(this.playerDoc(playerId))
     writer.delete(this.db.collection("providers").doc(providerId))
 
-    const [sessions, tokens, runs, attempts, ghosts, xp] = await Promise.all([
+    const [sessions, tokens, runs, attempts, ghosts, xp, seedAttempts] = await Promise.all([
       this.db.collection("sessions").where("playerId", "==", playerId).get(),
       this.db.collection("accessTokens").where("playerId", "==", playerId).get(),
       this.db.collection("runs").where("playerId", "==", playerId).get(),
       this.db.collection("challengeAttempts").where("playerId", "==", playerId).get(),
       this.db.collection("ghosts").where("playerId", "==", playerId).get(),
       this.db.collection("xpDaily").where("playerId", "==", playerId).get(),
+      this.db.collection("seedAttempts").where("playerId", "==", playerId).get(),
     ])
 
     for (const session of sessions.docs) writer.delete(session.ref)
@@ -553,6 +665,13 @@ export class FirestoreStore implements ArcadeStore {
     for (const attempt of attempts.docs) writer.delete(attempt.ref)
     for (const ghost of ghosts.docs) writer.delete(ghost.ref)
     for (const record of xp.docs) writer.delete(record.ref)
+    for (const attempt of seedAttempts.docs) {
+      writer.delete(attempt.ref)
+      const seedKey = attempt.get("seedKey")
+      if (typeof seedKey === "string" && seedKey) {
+        writer.delete(this.seedEntryDoc(seedKey, playerId))
+      }
+    }
 
     const allBoardIds = new Set<string>(boardIds)
     const boards = await this.db.collection("boards").listDocuments()

@@ -1,4 +1,4 @@
-import type { GameMeta, ScoreType } from "@await-arcade/contract"
+import type { GameMeta, Score, ScoreType, TargetComparison } from "@await-arcade/contract"
 
 /**
  * The subset of a game's ranking declaration the server acts on.
@@ -42,4 +42,43 @@ export function rankKeyFor(
   const primary = Math.min(999_999, Math.max(0, Math.round(raw)))
   const elapsed = Math.min(9_999_999_999, Math.max(0, Math.round(elapsedMs)))
   return `${String(primary).padStart(6, "0")}|${String(elapsed).padStart(10, "0")}`
+}
+
+export interface RankedValue {
+  readonly score: Score
+  readonly rankKey?: string
+}
+
+/**
+ * Compare a candidate run with a target using the board's ranking policy.
+ * Positive `delta` always means the candidate is better.
+ */
+export function compareRanked(
+  meta: GameMeta,
+  candidate: RankedValue,
+  target: RankedValue,
+  challengeId?: string,
+): TargetComparison {
+  const policy = rankingPolicy(meta, challengeId)
+  const scoreType = policy.value === "moves" ? "lower" : meta.score.type
+  const delta =
+    scoreType === "lower"
+      ? target.score.value - candidate.score.value
+      : candidate.score.value - target.score.value
+  if (delta !== 0) {
+    return {
+      outcome: delta > 0 ? "beat" : "behind",
+      delta,
+      decidedByTiebreak: false,
+    }
+  }
+  if (policy.timed && candidate.rankKey && target.rankKey) {
+    if (candidate.rankKey < target.rankKey) {
+      return { outcome: "beat", delta: 0, decidedByTiebreak: true }
+    }
+    if (candidate.rankKey > target.rankKey) {
+      return { outcome: "behind", delta: 0, decidedByTiebreak: true }
+    }
+  }
+  return { outcome: "tied", delta: 0, decidedByTiebreak: false }
 }

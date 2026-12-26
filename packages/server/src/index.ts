@@ -1,28 +1,40 @@
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { randomBytes } from "node:crypto"
-import type { BoardEntry, Replay, Score, VerifiedResult } from "@await-arcade/contract"
+import type {
+  BoardEntry,
+  Mode,
+  Replay,
+  Score,
+  TargetComparison,
+  VerifierEntry,
+  VerifiedResult,
+} from "@await-arcade/contract"
 import { verifyReplay } from "@await-arcade/framework"
 import { AuthError, AuthService, type AuthConfig } from "./auth"
 import {
   DAILY_ATTEMPTS,
+  anchorFor,
   challengeById,
   dailyChallenge,
   dailyConfigFromEnv,
   dailyDate,
+  seedKeyFor,
   type DailyConfig,
 } from "./challenges"
 import { githubClientFromEnv, type GitHubClient } from "./github"
-import { rankKeyFor, rankingPolicy } from "./ranking"
-import { verifiers } from "./registry.generated"
+import { compareRanked, rankKeyFor, rankingPolicy, type RankedValue } from "./ranking"
+import { verifiers as defaultVerifiers } from "./registry.generated"
 import { gameXp, levelFor, medalsFor, totalXp, xpForRun } from "./xp"
 import {
   MemoryStore,
   nameKey,
   type AccessTokenRecord,
   type ArcadeStore,
+  type GhostRecord,
   type PlayerRecord,
   type RunAnchor,
   type RunRecord,
+  type RunTarget,
 } from "./store"
 
 export interface RateLimitsConfig {
@@ -33,6 +45,8 @@ export interface RateLimitsConfig {
   readonly startsPer10Min?: number
   readonly namesPerMin?: number
   readonly profilePerMin?: number
+  readonly seedStartsPer10Min?: number
+  readonly seedStatusPerMin?: number
 }
 
 export interface ArcadeServerOptions {
@@ -41,6 +55,8 @@ export interface ArcadeServerOptions {
   readonly github?: GitHubClient
   readonly auth?: AuthConfig
   readonly daily?: DailyConfig
+  /** Override the game registry (tests use this to simulate a version bump). */
+  readonly verifiers?: Record<string, VerifierEntry>
   /** When true, run issuance and submission require a signed-in player. */
   readonly requireAuth?: boolean
   readonly trustProxy?: boolean
@@ -58,6 +74,24 @@ const RUN_TTL_MS = 24 * 60 * 60 * 1000
 /** Boards are public reads; a short shared cache keeps the free tier cheap. */
 const BOARD_CACHE_CONTROL = "public, max-age=30, s-maxage=30"
 const PLAYER_CACHE_CONTROL = "private, max-age=15"
+const SEED_PATH = /^(0|[1-9][0-9]{0,9})$/
+const VERSION = /^\d+\.\d+\.\d+$/
+const GHOST_ID = /^[a-f0-9]{24}$/
+
+function isValidSeed(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 0xffff_ffff
+  )
+}
+
+function parseSeedPath(value: string | undefined): number | undefined {
+  if (!value || !SEED_PATH.test(value)) return undefined
+  const seed = Number(value)
+  return seed <= 0xffff_ffff ? seed : undefined
+}
 
 function winner(a: Score, b: Score): boolean {
   return a.type === "lower" ? a.value < b.value : a.value > b.value
@@ -205,6 +239,7 @@ function createRateLimiter(windowMs: number, max: number, maxKeys = 1_000): (key
 
 export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeServer {
   const store = options.store ?? new MemoryStore()
+  const verifiers = options.verifiers ?? defaultVerifiers
 
   /** Attach each entry's global arcade XP rank and level for the board UI. */
   async function withXp(entries: readonly BoardEntry[]): Promise<BoardEntry[]> {
@@ -233,6 +268,8 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
   const allowProfile = createRateLimiter(60_000, rl.profilePerMin ?? 30)
   const allowRunsIp = createRateLimiter(60_000, rl.runsPerMin ?? 30)
   const allowRunsPlayer = createRateLimiter(60_000, rl.runsPerMin ?? 30)
+  const allowSeedStartsPlayer = createRateLimiter(10 * 60_000, rl.seedStartsPer10Min ?? 30)
+  const allowSeedStatus = createRateLimiter(60_000, rl.seedStatusPerMin ?? 60)
   const allowSubmitIp = createRateLimiter(60_000, rl.submitsPerMin ?? 20)
   const allowSubmitPlayer = createRateLimiter(60_000, rl.submitsPerMin ?? 20)
 
@@ -251,6 +288,108 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
 
   const daily = options.daily ?? dailyConfigFromEnv()
   const dailyNow = (): number => daily.now?.() ?? Date.now()
+
+  const targetComparisonFor = async (
+    entry: VerifierEntry,
+    run: RunRecord,
+    candidate: RankedValue,
+    timed: boolean,
+  ): Promise<TargetComparison | undefined> => {
+    if (!run.seedKey) return undefined
+    let target: RankedValue | undefined = run.target
+      ? {
+          score: run.target.score,
+          ...(run.target.rankKey ? { rankKey: run.target.rankKey } : {}),
+        }
+      : undefined
+    if (!target) {
+      const others = await store.topSeed(
+        run.seedKey,
+        50,
+        entry.meta.score.type,
+        timed ? "rankKey" : "score",
+      )
+      const other = others.find((item) => item.playerId !== run.playerId)
+      if (other) {
+        target = {
+          score: other.score,
+          ...(other.rankKey ? { rankKey: other.rankKey } : {}),
+        }
+      }
+    }
+    return target ? compareRanked(entry.meta, candidate, target) : undefined
+  }
+
+  const resolveSeedRoute = (
+    res: ServerResponse,
+    url: URL,
+    gameId: string,
+    modeId: string,
+    seedSegment: string | undefined,
+  ):
+    | {
+        readonly entry: VerifierEntry
+        readonly mode: Mode
+        readonly gameId: string
+        readonly modeId: string
+        readonly seed: number
+        readonly gameVersion: string
+        readonly seedKey: string
+        readonly anchored: boolean
+      }
+    | undefined => {
+    const entry = verifiers[gameId]
+    if (!entry) {
+      json(res, 404, { error: `unknown game: ${gameId}` })
+      return undefined
+    }
+    const mode = entry.meta.modes.find((candidate) => candidate.id === modeId)
+    if (!mode) {
+      json(res, 404, { error: `unknown mode: ${modeId}` })
+      return undefined
+    }
+    if (mode.ranked === false) {
+      json(res, 400, { error: `mode is not eligible for ranked runs: ${modeId}` })
+      return undefined
+    }
+    const seed = parseSeedPath(seedSegment)
+    if (seed === undefined) {
+      json(res, 400, { error: "invalid seed" })
+      return undefined
+    }
+    const versionParam = url.searchParams.get("version")
+    let gameVersion = entry.meta.version
+    if (versionParam !== null) {
+      if (versionParam.length > 32 || !VERSION.test(versionParam)) {
+        json(res, 400, { error: "invalid version" })
+        return undefined
+      }
+      gameVersion = versionParam
+    }
+    const anchoredParam = url.searchParams.get("anchored")
+    let anchored = false
+    if (anchoredParam !== null) {
+      if (anchoredParam === "1" || anchoredParam === "true") anchored = true
+      else {
+        json(res, 400, { error: "invalid anchored flag" })
+        return undefined
+      }
+    }
+    if (anchored && entry.meta.dailyAnchor !== "centerReveal") {
+      json(res, 400, { error: "mode does not support anchored seeds" })
+      return undefined
+    }
+    return {
+      entry,
+      mode,
+      gameId,
+      modeId,
+      seed,
+      gameVersion,
+      anchored,
+      seedKey: seedKeyFor(gameId, modeId, gameVersion, seed, anchored),
+    }
+  }
 
   const resolvePlayer = async (
     identity: { readonly player: PlayerRecord } | undefined,
@@ -529,25 +668,170 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           return
         }
 
+        const hasSeed = body.seed !== undefined
+        const rawGhostId = body.ghostId
+        const rawAnchored = body.anchored
+        if (rawAnchored !== undefined && typeof rawAnchored !== "boolean") {
+          json(res, 400, { error: "invalid anchored flag" }, false)
+          return
+        }
+        const requestedAnchored = rawAnchored === true
+        if (!hasSeed && (rawGhostId !== undefined || requestedAnchored)) {
+          json(res, 400, {
+            error: "seed is required when ghostId or anchored is provided",
+          }, false)
+          return
+        }
+
         const createdAt = Date.now()
-        const run: RunRecord = {
-          runId: randomBytes(12).toString("hex"),
+        const runId = randomBytes(12).toString("hex")
+
+        if (!hasSeed) {
+          const run: RunRecord = {
+            runId,
+            gameId,
+            modeId,
+            gameVersion: entry.meta.version,
+            seed: randomBytes(4).readUInt32LE(0),
+            playerId: player,
+            createdAt,
+            expiresAt: createdAt + RUN_TTL_MS,
+          }
+          await store.createRun(run)
+          json(res, 201, {
+            runId: run.runId,
+            gameId: run.gameId,
+            modeId: run.modeId,
+            gameVersion: run.gameVersion,
+            seed: run.seed,
+            playerId: run.playerId,
+            expiresAt: run.expiresAt,
+          }, false)
+          return
+        }
+
+        const seed = body.seed
+        if (!isValidSeed(seed)) {
+          json(res, 400, { error: "invalid seed" }, false)
+          return
+        }
+        if (!allowSeedStartsPlayer(player)) {
+          json(res, 429, { error: "too many seed requests" }, false)
+          return
+        }
+
+        let ghost: GhostRecord | undefined
+        if (rawGhostId !== undefined) {
+          if (typeof rawGhostId !== "string" || !GHOST_ID.test(rawGhostId)) {
+            json(res, 400, { error: "invalid ghostId" }, false)
+            return
+          }
+          ghost = await store.getGhost(rawGhostId)
+          if (!ghost) {
+            json(res, 404, { error: "ghost not found" }, false)
+            return
+          }
+          if (ghost.gameId !== gameId || ghost.modeId !== modeId || ghost.seed !== seed) {
+            json(res, 400, { error: "that run does not match this seed" }, false)
+            return
+          }
+          if (ghost.gameVersion !== undefined && ghost.gameVersion !== entry.meta.version) {
+            json(res, 409, { error: "that run is from an older game version" }, false)
+            return
+          }
+        }
+        if (requestedAnchored && entry.meta.dailyAnchor !== "centerReveal") {
+          json(res, 400, { error: "mode does not support anchored seeds" }, false)
+          return
+        }
+        if (requestedAnchored && ghost && !ghost.anchor) {
+          json(res, 400, { error: "that run is not anchored" }, false)
+          return
+        }
+
+        let anchor: RunAnchor | undefined
+        let anchoredBoard = false
+        if (requestedAnchored) {
+          anchor = anchorFor(entry, mode, seed)
+          if (!anchor) {
+            json(res, 400, { error: "mode does not support anchored seeds" }, false)
+            return
+          }
+          anchoredBoard = true
+        } else if (ghost?.anchor) {
+          anchoredBoard = true
+          anchor =
+            entry.meta.dailyAnchor === "centerReveal"
+              ? (anchorFor(entry, mode, seed) ?? ghost.anchor)
+              : ghost.anchor
+        }
+
+        let target: RunTarget | undefined
+        if (ghost && ghost.gameVersion === entry.meta.version && ghost.score) {
+          target = {
+            ghostId: ghost.ghostId,
+            ...(ghost.displayName ? { displayName: ghost.displayName } : {}),
+            score: ghost.score,
+            ...(ghost.rankKey ? { rankKey: ghost.rankKey } : {}),
+          }
+        }
+
+        const seedKey = seedKeyFor(
           gameId,
           modeId,
-          seed: randomBytes(4).readUInt32LE(0),
+          entry.meta.version,
+          seed,
+          anchoredBoard,
+        )
+        const baseRun: RunRecord = {
+          runId,
+          gameId,
+          modeId,
+          gameVersion: entry.meta.version,
+          seed,
+          seedKey,
           playerId: player,
           createdAt,
           expiresAt: createdAt + RUN_TTL_MS,
+          ...(anchor ? { anchor } : {}),
+          ...(target ? { target } : {}),
         }
 
-        await store.createRun(run)
+        const outcome = await store.transaction(async (tx) => {
+          const existing = await tx.getSeedAttempt(seedKey, player)
+          if (!existing || existing.attempts === 0) {
+            await tx.putSeedAttempt({
+              seedKey,
+              gameId,
+              modeId,
+              gameVersion: entry.meta.version,
+              seed,
+              playerId: player,
+              attempts: 1,
+              hasEntry: false,
+              firstStartedAt: createdAt,
+              updatedAt: createdAt,
+            })
+            await tx.putRun({ ...baseRun, ranked: true })
+            return { ranked: true }
+          }
+          await tx.putRun({ ...baseRun, ranked: false })
+          return { ranked: false }
+        })
+
         json(res, 201, {
-          runId: run.runId,
-          gameId: run.gameId,
-          modeId: run.modeId,
-          seed: run.seed,
-          playerId: run.playerId,
-          expiresAt: run.expiresAt,
+          runId: baseRun.runId,
+          gameId: baseRun.gameId,
+          modeId: baseRun.modeId,
+          gameVersion: baseRun.gameVersion,
+          seed: baseRun.seed,
+          seedKey,
+          playerId: baseRun.playerId,
+          expiresAt: baseRun.expiresAt,
+          ranked: outcome.ranked,
+          attemptsUsed: 1,
+          attemptsLeft: 0,
+          ...(anchor ? { anchor } : {}),
         }, false)
         return
       }
@@ -702,18 +986,21 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           return
         }
 
-        if (run.challengeId) {
-          if (!run.challengeId.endsWith(`:${dailyDate(dailyNow())}`)) {
-            json(res, 410, { error: "daily challenge has ended" }, false)
-            return
-          }
-          if (run.anchor && !matchesAnchor(candidate.inputs[0], run.anchor)) {
-            json(res, 422, {
-              ok: false,
-              reason: "daily replay must start at the anchor",
-            }, false)
-            return
-          }
+        if (run.gameVersion && run.gameVersion !== entry.meta.version) {
+          json(res, 409, {
+            ok: false,
+            reason: "game version changed since this run started",
+          }, false)
+          return
+        }
+
+        if (run.challengeId && !run.challengeId.endsWith(`:${dailyDate(dailyNow())}`)) {
+          json(res, 410, { error: "daily challenge has ended" }, false)
+          return
+        }
+        if (run.anchor && !matchesAnchor(candidate.inputs[0], run.anchor)) {
+          json(res, 422, { ok: false, reason: "replay must start at the anchor" }, false)
+          return
         }
 
         const verified: VerifiedResult = verifyReplay(entry.core, entry.meta, candidate)
@@ -774,6 +1061,176 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           }
         }
         const key = run.challengeId ?? boardKey(run.gameId, run.modeId)
+        const seedKey = run.seedKey
+        const isSeedRun = Boolean(seedKey)
+        const unrankedSeed = isSeedRun && run.ranked === false
+        const now = Date.now()
+        const candidateValue: RankedValue = {
+          score: boardScore,
+          ...(boardRankKey ? { rankKey: boardRankKey } : {}),
+        }
+
+        if (unrankedSeed && seedKey) {
+          const outcome = await store.transaction(async (tx) => {
+            const current = await tx.getRun(runId)
+            if (!current) return { missing: true as const }
+            const player = await tx.getPlayer(run.playerId)
+            if (!player) return { missingPlayer: true as const }
+            await tx.deleteRun(runId)
+            return { missing: false as const }
+          })
+
+          if ("missingPlayer" in outcome) {
+            json(res, 401, { error: "player no longer exists" }, false)
+            return
+          }
+          if (outcome.missing) {
+            json(res, 404, { error: "run not found" }, false)
+            return
+          }
+
+          const targetComparison = await targetComparisonFor(
+            entry,
+            run,
+            candidateValue,
+            policy.timed,
+          )
+          json(res, 200, {
+            ok: true,
+            ranked: false,
+            score: boardScore,
+            seedKey,
+            ...(targetComparison ? { targetComparison } : {}),
+          }, false)
+          return
+        }
+
+        if (isSeedRun && seedKey) {
+          const outcome = await store.transaction(async (tx) => {
+            const current = await tx.getRun(runId)
+            if (!current) return { missing: true as const }
+            const player = await tx.getPlayer(run.playerId)
+            if (!player) return { missingPlayer: true as const }
+
+            // All reads must happen before any write in a Firestore transaction.
+            const previous = await tx.getSeedEntry(seedKey, run.playerId)
+            const attempt = await tx.getSeedAttempt(seedKey, run.playerId)
+            const xpAward = score.ranked
+              ? await tx.recordXp({
+                  playerId: run.playerId,
+                  gameId: run.gameId,
+                  day: dailyDate(now),
+                  xp: xpForRun({
+                    ...(modeDifficulty !== undefined ? { difficulty: modeDifficulty } : {}),
+                    won: score.won,
+                    daily: false,
+                  }),
+                  now,
+                })
+              : undefined
+
+            const beatPrevious =
+              !previous ||
+              (boardRankKey && previous.rankKey
+                ? boardRankKey < previous.rankKey
+                : winner(boardScore, previous.score))
+            const best = beatPrevious ? boardScore : previous.score
+            const bestRankKey = beatPrevious ? boardRankKey : previous.rankKey
+
+            if (beatPrevious) {
+              await tx.putSeedEntry(seedKey, {
+                playerId: run.playerId,
+                displayName: player.displayName,
+                score: best,
+                achievedAt: now,
+                ghostId: runId,
+                ...(bestRankKey ? { rankKey: bestRankKey } : {}),
+              })
+              await tx.putGhost({
+                ghostId: runId,
+                playerId: run.playerId,
+                gameId: run.gameId,
+                modeId: run.modeId,
+                seed: run.seed,
+                createdAt: now,
+                gameVersion: run.gameVersion ?? entry.meta.version,
+                displayName: player.displayName,
+                score: best,
+                ...(bestRankKey ? { rankKey: bestRankKey } : {}),
+                ...(run.anchor ? { anchor: run.anchor } : {}),
+              })
+              const baseAttempt = attempt ?? {
+                seedKey,
+                gameId: run.gameId,
+                modeId: run.modeId,
+                gameVersion: run.gameVersion ?? entry.meta.version,
+                seed: run.seed,
+                playerId: run.playerId,
+                attempts: 1,
+                hasEntry: false,
+                firstStartedAt: run.createdAt,
+                updatedAt: now,
+              }
+              await tx.putSeedAttempt({
+                ...baseAttempt,
+                hasEntry: true,
+                updatedAt: now,
+              })
+            } else if (previous && previous.displayName !== player.displayName) {
+              await tx.putSeedEntry(seedKey, {
+                ...previous,
+                displayName: player.displayName,
+              })
+            }
+
+            await tx.deleteRun(runId)
+            return { missing: false as const, best, xp: xpAward }
+          })
+
+          if ("missingPlayer" in outcome) {
+            json(res, 401, { error: "player no longer exists" }, false)
+            return
+          }
+          if (outcome.missing) {
+            json(res, 404, { error: "run not found" }, false)
+            return
+          }
+
+          const rank = await store.rankSeed(
+            seedKey,
+            run.playerId,
+            entry.meta.score.type,
+            undefined,
+            policy.timed ? "rankKey" : "score",
+          )
+          const targetComparison = await targetComparisonFor(
+            entry,
+            run,
+            candidateValue,
+            policy.timed,
+          )
+
+          json(res, 200, {
+            ok: true,
+            ranked: true,
+            score: boardScore,
+            ...(outcome.best ? { best: outcome.best } : {}),
+            ...(rank !== undefined ? { rank } : {}),
+            ...(outcome.xp ? { xp: outcome.xp.awarded } : {}),
+            seedKey,
+            ...(targetComparison ? { targetComparison } : {}),
+          }, false)
+          return
+        }
+
+        const originSeedKey = run.challengeId
+          ? undefined
+          : seedKeyFor(
+              run.gameId,
+              run.modeId,
+              run.gameVersion ?? entry.meta.version,
+              run.seed,
+            )
 
         const outcome = await store.transaction(async (tx) => {
           const current = await tx.getRun(runId)
@@ -783,17 +1240,24 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
 
           // All reads must happen before any write in a Firestore transaction.
           const previous = await tx.getEntry(key, run.playerId)
+          const originAttempt = originSeedKey
+            ? await tx.getSeedAttempt(originSeedKey, run.playerId)
+            : undefined
+          const originEntry =
+            originSeedKey && !originAttempt
+              ? await tx.getSeedEntry(originSeedKey, run.playerId)
+              : undefined
           const xpAward = score.ranked
             ? await tx.recordXp({
                 playerId: run.playerId,
                 gameId: run.gameId,
-                day: dailyDate(Date.now()),
+                day: dailyDate(now),
                 xp: xpForRun({
                   ...(modeDifficulty !== undefined ? { difficulty: modeDifficulty } : {}),
                   won: score.won,
                   daily: Boolean(run.challengeId),
                 }),
-                now: Date.now(),
+                now,
               })
             : undefined
 
@@ -810,7 +1274,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
               playerId: run.playerId,
               displayName: player.displayName,
               score: best,
-              achievedAt: Date.now(),
+              achievedAt: now,
               ghostId: runId,
               ...(bestRankKey ? { rankKey: bestRankKey } : {}),
             })
@@ -820,11 +1284,37 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
               gameId: run.gameId,
               modeId: run.modeId,
               seed: run.seed,
-              createdAt: Date.now(),
+              createdAt: now,
+              gameVersion: run.gameVersion ?? entry.meta.version,
+              displayName: player.displayName,
+              score: best,
+              ...(bestRankKey ? { rankKey: bestRankKey } : {}),
               ...(run.anchor ? { anchor: run.anchor } : {}),
             })
-            if (previous?.ghostId && previous.ghostId !== runId) {
+            if (run.challengeId && previous?.ghostId && previous.ghostId !== runId) {
               await tx.deleteGhost(previous.ghostId)
+            }
+            if (originSeedKey && !originAttempt && !originEntry) {
+              await tx.putSeedAttempt({
+                seedKey: originSeedKey,
+                gameId: run.gameId,
+                modeId: run.modeId,
+                gameVersion: run.gameVersion ?? entry.meta.version,
+                seed: run.seed,
+                playerId: run.playerId,
+                attempts: 1,
+                hasEntry: true,
+                firstStartedAt: run.createdAt,
+                updatedAt: now,
+              })
+              await tx.putSeedEntry(originSeedKey, {
+                playerId: run.playerId,
+                displayName: player.displayName,
+                score: best,
+                achievedAt: now,
+                ghostId: runId,
+                ...(bestRankKey ? { rankKey: bestRankKey } : {}),
+              })
             }
           } else if (previous && previous.displayName !== player.displayName) {
             await tx.putEntry(key, {
@@ -874,7 +1364,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
         parts[3] === "ghost"
       ) {
         const ghostId = decodeSegment(parts[2])
-        if (!ghostId || !/^[a-f0-9]{24}$/.test(ghostId)) {
+        if (!ghostId || !GHOST_ID.test(ghostId)) {
           json(res, 400, { error: "invalid ghostId" })
           return
         }
@@ -883,12 +1373,22 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           json(res, 404, { error: "ghost not found" })
           return
         }
+        const ghostEntry = verifiers[ghost.gameId]
+        if (!ghostEntry) {
+          json(res, 404, { error: "ghost not found" })
+          return
+        }
         json(res, 200, {
           ghostId: ghost.ghostId,
           gameId: ghost.gameId,
           modeId: ghost.modeId,
+          ...(ghost.gameVersion !== undefined ? { gameVersion: ghost.gameVersion } : {}),
           seed: ghost.seed,
           ...(ghost.anchor ? { anchor: ghost.anchor } : {}),
+          ...(ghost.displayName ? { displayName: ghost.displayName } : {}),
+          ...(ghost.score ? { score: ghost.score } : {}),
+          ...(ghost.rankKey ? { rankKey: ghost.rankKey } : {}),
+          versionMatch: ghost.gameVersion === ghostEntry.meta.version,
         })
         return
       }
@@ -919,6 +1419,132 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           rankingPolicy(entry.meta, challenge.challengeId).timed ? "rankKey" : "score",
         ))
         json(res, 200, { ...challenge, period: "daily", entries }, true, BOARD_CACHE_CONTROL)
+        return
+      }
+
+      if (
+        req.method === "GET" &&
+        parts.length === 6 &&
+        parts[0] === "v1" &&
+        parts[1] === "boards" &&
+        parts[2] &&
+        parts[3] &&
+        parts[4] === "seeds" &&
+        parts[5]
+      ) {
+        const params = resolveSeedRoute(res, url, parts[2], parts[3], parts[5])
+        if (!params) return
+        const entries = await withXp(
+          await store.topSeed(
+            params.seedKey,
+            50,
+            params.entry.meta.score.type,
+            rankingPolicy(params.entry.meta).timed ? "rankKey" : "score",
+          ),
+        )
+        json(res, 200, {
+          gameId: params.gameId,
+          modeId: params.modeId,
+          gameVersion: params.gameVersion,
+          seed: params.seed,
+          seedKey: params.seedKey,
+          anchored: params.anchored,
+          period: "seed",
+          entries,
+        }, true, BOARD_CACHE_CONTROL)
+        return
+      }
+
+      if (
+        req.method === "GET" &&
+        parts.length === 8 &&
+        parts[0] === "v1" &&
+        parts[1] === "boards" &&
+        parts[2] &&
+        parts[3] &&
+        parts[4] === "seeds" &&
+        parts[5] &&
+        parts[6] === "player" &&
+        parts[7]
+      ) {
+        if (!allowSeedStatus(clientIp(req, trustProxy))) {
+          json(res, 429, { error: "too many seed status requests" })
+          return
+        }
+        const params = resolveSeedRoute(res, url, parts[2], parts[3], parts[5])
+        if (!params) return
+
+        let decoded: string
+        try {
+          decoded = decodeURIComponent(parts[7])
+        } catch {
+          json(res, 400, { error: "invalid playerId" })
+          return
+        }
+        const identity = await authenticate(req)
+        let pid: string | undefined
+        if (decoded === "me") {
+          if (!identity) throw new AuthError(401, "sign in required")
+          pid = identity.player.playerId
+        } else {
+          pid = playerId(decoded)
+        }
+        if (!pid) {
+          json(res, 400, { error: "invalid playerId" })
+          return
+        }
+
+        let owner = decoded === "me" || identity?.player.playerId === pid
+        if (!owner && identity === undefined && !requireAuth) {
+          const existing = await store.getPlayer(pid)
+          owner = !existing || existing.providerId.startsWith("guest:")
+        }
+
+        const timed = rankingPolicy(params.entry.meta).timed
+        const rawEntry = await store.getSeedEntry(params.seedKey, pid)
+        const enriched = rawEntry ? (await withXp([rawEntry]))[0] : undefined
+        const rank = enriched
+          ? await store.rankSeed(
+              params.seedKey,
+              pid,
+              params.entry.meta.score.type,
+              enriched,
+              timed ? "rankKey" : "score",
+            )
+          : undefined
+
+        if (owner) {
+          const attempt = await store.getSeedAttempt(params.seedKey, pid)
+          const attemptsUsed = attempt?.attempts ?? 0
+          const attemptsLeft = attemptsUsed >= 1 ? 0 : 1
+          json(res, 200, {
+            gameId: params.gameId,
+            modeId: params.modeId,
+            gameVersion: params.gameVersion,
+            seed: params.seed,
+            seedKey: params.seedKey,
+            anchored: params.anchored,
+            playerId: pid,
+            attemptsUsed,
+            attemptsLeft,
+            nextRunRanked: attemptsUsed === 0,
+            ...(enriched ? { entry: enriched } : {}),
+            ...(rank !== undefined ? { rank } : {}),
+          }, true, "no-store")
+          return
+        }
+
+        json(res, 200, {
+          gameId: params.gameId,
+          modeId: params.modeId,
+          gameVersion: params.gameVersion,
+          seed: params.seed,
+          seedKey: params.seedKey,
+          anchored: params.anchored,
+          playerId: pid,
+          ...(enriched ? { entry: enriched } : {}),
+          ...(rank !== undefined ? { rank } : {}),
+        }, true, PLAYER_CACHE_CONTROL)
         return
       }
 

@@ -235,6 +235,83 @@ async function submitReplay(base: string, runId: string, replay: unknown) {
   })
 }
 
+const SEED_RATE_LIMITS = {
+  runsPerMin: 1_000,
+  submitsPerMin: 1_000,
+  seedStartsPer10Min: 1_000,
+  seedStatusPerMin: 1_000,
+}
+
+async function withServer<T>(
+  options: Parameters<typeof createArcadeServer>[0],
+  run: (root: string, server: ArcadeServer) => Promise<T>,
+): Promise<T> {
+  const local = createArcadeServer(options)
+  const port = await local.listen(0)
+  const root = `http://127.0.0.1:${port}`
+  try {
+    return await run(root, local)
+  } finally {
+    await local.close()
+  }
+}
+
+function postRun(root: string, body: Record<string, unknown>) {
+  return fetch(`${root}/v1/runs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+}
+
+interface MineflagWinInput {
+  readonly type: "reveal" | "flag"
+  readonly x: number
+  readonly y: number
+}
+
+function mineflagWinInputs(
+  seed: number,
+  modeId: string,
+  first: { readonly x: number; readonly y: number } = { x: 0, y: 0 },
+  flagPairs = 0,
+): MineflagWinInput[] {
+  const entry = verifiers["mineflag"]!
+  const mode = entry.meta.modes.find((candidate) => candidate.id === modeId)!
+  type Probe = {
+    width: number
+    height: number
+    cells: Array<{ mine: boolean; revealed: boolean }>
+  }
+  const firstInput: MineflagWinInput = { type: "reveal", x: first.x, y: first.y }
+  let probe = entry.core.step(entry.core.create(seed, mode), [firstInput], 0) as Probe
+  const extra: MineflagWinInput[] = []
+  if (flagPairs > 0) {
+    const mineIndex = probe.cells.findIndex((cell) => cell.mine)
+    expect(mineIndex).toBeGreaterThanOrEqual(0)
+    const mineInput: MineflagWinInput = {
+      type: "flag",
+      x: mineIndex % probe.width,
+      y: Math.floor(mineIndex / probe.width),
+    }
+    for (let pair = 0; pair < flagPairs; pair += 1) extra.push(mineInput, mineInput)
+  }
+  const inputs: MineflagWinInput[] = [firstInput, ...extra]
+  for (let index = 0; index < probe.width * probe.height; index += 1) {
+    if (entry.core.phase(probe) !== "playing") break
+    const cell = probe.cells[index]
+    if (!cell || cell.mine || cell.revealed) continue
+    const input: MineflagWinInput = {
+      type: "reveal",
+      x: index % probe.width,
+      y: Math.floor(index / probe.width),
+    }
+    inputs.push(input)
+    probe = entry.core.step(probe, [input], 0) as Probe
+  }
+  return inputs
+}
+
 /**
  * Deterministic greedy endless line: take the drop with the largest immediate
  * chain payout until the stack eventually overflows. The same seed therefore
@@ -1459,5 +1536,954 @@ describe("daily challenge", () => {
     } finally {
       await local.close()
     }
+  })
+
+  it("seed runs on the daily seed do not affect daily attempts or daily board", async () => {
+    const { server: local, base: root } = await dailyServer("light-cycles:solo")
+    try {
+      const info = await dailyInfo(root, "daily-isolated")
+      expect(info.attemptsLeft).toBe(3)
+      const entry = verifiers["light-cycles"]!
+      const mode = entry.meta.modes.find((candidate) => candidate.id === "solo")!
+
+      const dailyRes = await dailyStart(root, info.challengeId, "daily-isolated")
+      expect(dailyRes.status).toBe(201)
+      const dailyRun = (await dailyRes.json()) as { runId: string; seed: number; attemptsLeft: number }
+      expect(dailyRun.attemptsLeft).toBe(2)
+      const dailyResult = playRealtime(entry.core, entry.meta, {
+        seed: dailyRun.seed,
+        mode,
+        ticks: 4000,
+        inputs: [],
+      })
+      expect((await submitReplay(root, dailyRun.runId, dailyResult.replay)).status).toBe(200)
+
+      const seedStart = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: "daily-isolated",
+        seed: info.seed,
+      })
+      expect(seedStart.status).toBe(201)
+      const seedRun = (await seedStart.json()) as {
+        runId: string
+        seed: number
+        seedKey: string
+        ranked: boolean
+      }
+      expect(seedRun.ranked).toBe(true)
+      expect(seedRun.seedKey).toBe(
+        `light-cycles:solo:${entry.meta.version}:seed:${info.seed}`,
+      )
+      const seedResult = playRealtime(entry.core, entry.meta, {
+        seed: seedRun.seed,
+        mode,
+        ticks: 4000,
+        inputs: [{ tick: 5, input: { player: 0 as const, turn: 1 as const } }],
+      })
+      const seedSubmit = await submitReplay(root, seedRun.runId, seedResult.replay)
+      expect(seedSubmit.status).toBe(200)
+      expect(((await seedSubmit.json()) as { ranked: boolean }).ranked).toBe(true)
+
+      const afterInfo = await dailyInfo(root, "daily-isolated")
+      expect(afterInfo.attemptsLeft).toBe(2)
+      const dailyBoard = (await fetch(
+        `${root}/v1/challenges/${encodeURIComponent(info.challengeId)}/board`,
+      ).then((response) => response.json())) as {
+        entries: Array<{ playerId: string; ghostId?: string }>
+      }
+      expect(dailyBoard.entries).toHaveLength(1)
+      expect(dailyBoard.entries[0]?.ghostId).toBe(dailyRun.runId)
+      const seedBoard = (await fetch(
+        `${root}/v1/boards/light-cycles/solo/seeds/${info.seed}`,
+      ).then((response) => response.json())) as {
+        entries: Array<{ playerId: string; ghostId?: string }>
+      }
+      expect(seedBoard.entries).toHaveLength(1)
+      expect(seedBoard.entries[0]?.ghostId).toBe(seedRun.runId)
+
+      const secondDaily = await dailyStart(root, info.challengeId, "daily-isolated")
+      expect(secondDaily.status).toBe(201)
+      expect(((await secondDaily.json()) as { attemptsLeft: number }).attemptsLeft).toBe(1)
+
+      const info2 = await dailyInfo(root, "seed-only-daily")
+      expect(info2.attemptsLeft).toBe(3)
+      const seedOnlyStart = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: "seed-only-daily",
+        seed: info.seed,
+      })
+      expect(seedOnlyStart.status).toBe(201)
+      expect(((await seedOnlyStart.json()) as { ranked: boolean }).ranked).toBe(true)
+      expect((await dailyInfo(root, "seed-only-daily")).attemptsLeft).toBe(3)
+      const dailyBoardAfter = (await fetch(
+        `${root}/v1/challenges/${encodeURIComponent(info.challengeId)}/board`,
+      ).then((response) => response.json())) as {
+        entries: Array<{ playerId: string }>
+      }
+      expect(
+        dailyBoardAfter.entries.find((item) => item.playerId === "seed-only-daily"),
+      ).toBeUndefined()
+    } finally {
+      await local.close()
+    }
+  })
+})
+
+describe("seed challenge", () => {
+  it("validates seed/mode/version/anchored, scopes seedKey, and enforces anchor on submit", async () => {
+    await withServer({ rateLimits: SEED_RATE_LIMITS }, async (root) => {
+      const entry = verifiers["light-cycles"]!
+      for (const seed of [-1, 1.5, 4294967296, "42", null]) {
+        const res = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: "seed-invalid",
+          seed,
+        })
+        expect(res.status).toBe(400)
+        expect(await res.json()).toEqual({ error: "invalid seed" })
+      }
+
+      for (const extra of [{ ghostId: "aaaaaaaaaaaaaaaaaaaaaaaa" }, { anchored: true }]) {
+        const res = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: "seed-missing",
+          ...extra,
+        })
+        expect(res.status).toBe(400)
+        expect(await res.json()).toEqual({
+          error: "seed is required when ghostId or anchored is provided",
+        })
+      }
+
+      expect(
+        (
+          await postRun(root, {
+            gameId: "light-cycles",
+            modeId: "solo",
+            playerId: "seed-bad-ghost",
+            seed: 42,
+            ghostId: "nope",
+          })
+        ).status,
+      ).toBe(400)
+      expect(
+        (
+          await postRun(root, {
+            gameId: "light-cycles",
+            modeId: "solo",
+            playerId: "seed-missing-ghost",
+            seed: 42,
+            ghostId: "a".repeat(24),
+          })
+        ).status,
+      ).toBe(404)
+      expect(
+        (
+          await postRun(root, {
+            gameId: "light-cycles",
+            modeId: "duel",
+            playerId: "seed-duel",
+            seed: 42,
+          })
+        ).status,
+      ).toBe(400)
+      expect(
+        (await postRun(root, { gameId: "nope", modeId: "solo", playerId: "seed-nope", seed: 42 }))
+          .status,
+      ).toBe(404)
+      expect(
+        (
+          await postRun(root, {
+            gameId: "light-cycles",
+            modeId: "nope",
+            playerId: "seed-nope-mode",
+            seed: 42,
+          })
+        ).status,
+      ).toBe(404)
+
+      const anchoredUnsupported = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: "seed-anchor-bad",
+        seed: 42,
+        anchored: true,
+      })
+      expect(anchoredUnsupported.status).toBe(400)
+      expect(await anchoredUnsupported.json()).toEqual({
+        error: "mode does not support anchored seeds",
+      })
+
+      const lightRes = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: "seed-key-a",
+        seed: 42,
+      })
+      expect(lightRes.status).toBe(201)
+      const light = (await lightRes.json()) as Record<string, unknown>
+      expect(light.gameVersion).toBe(entry.meta.version)
+      expect(light.seedKey).toBe(`light-cycles:solo:${entry.meta.version}:seed:42`)
+      expect(light.ranked).toBe(true)
+      expect(light.attemptsUsed).toBe(1)
+      expect(light.attemptsLeft).toBe(0)
+
+      const mineBeginner = (await (
+        await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId: "seed-key-b",
+          seed: 42,
+        })
+      ).json()) as Record<string, unknown>
+      const mineMeta = verifiers["mineflag"]!.meta
+      expect(mineBeginner.seedKey).toBe(`mineflag:beginner:${mineMeta.version}:seed:42`)
+      expect(mineBeginner.seedKey).not.toBe(light.seedKey)
+      const mineIntermediate = (await (
+        await postRun(root, {
+          gameId: "mineflag",
+          modeId: "intermediate",
+          playerId: "seed-key-c",
+          seed: 42,
+        })
+      ).json()) as Record<string, unknown>
+      expect(mineIntermediate.seedKey).toBe(
+        `mineflag:intermediate:${mineMeta.version}:seed:42`,
+      )
+      expect(mineIntermediate.seedKey).not.toBe(mineBeginner.seedKey)
+
+      const anchoredRes = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "seed-anchor",
+        seed: 42,
+        anchored: true,
+      })
+      expect(anchoredRes.status).toBe(201)
+      const anchored = (await anchoredRes.json()) as {
+        runId: string
+        seedKey: string
+        anchor?: { type: string; x: number; y: number }
+      }
+      expect(anchored.anchor).toEqual({ type: "reveal", x: 4, y: 4 })
+      expect(anchored.seedKey).toBe(
+        `mineflag:beginner:${mineMeta.version}:seed:42:anchor`,
+      )
+
+      const unanchoredRes = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "seed-unanchored",
+        seed: 42,
+      })
+      expect(unanchoredRes.status).toBe(201)
+      const unanchored = (await unanchoredRes.json()) as { runId: string; seedKey: string }
+      expect(unanchored.seedKey).toBe(`mineflag:beginner:${mineMeta.version}:seed:42`)
+
+      const mineEntry = verifiers["mineflag"]!
+      const mineMode = mineEntry.meta.modes.find((candidate) => candidate.id === "beginner")!
+      const unanchoredWin = playTurn(mineEntry.core, mineEntry.meta, {
+        seed: 42,
+        mode: mineMode,
+        inputs: mineflagWinInputs(42, "beginner"),
+      })
+      expect(unanchoredWin.state.phase).toBe("won")
+      expect((await submitReplay(root, unanchored.runId, unanchoredWin.replay)).status).toBe(
+        200,
+      )
+
+      const conflict = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "seed-anchor-conflict",
+        seed: 42,
+        anchored: true,
+        ghostId: unanchored.runId,
+      })
+      expect(conflict.status).toBe(400)
+
+      const offAnchor = playTurn(mineEntry.core, mineEntry.meta, {
+        seed: 42,
+        mode: mineMode,
+        inputs: mineflagWinInputs(42, "beginner", { x: 0, y: 0 }),
+      })
+      const rejected = await submitReplay(root, anchored.runId, offAnchor.replay)
+      expect(rejected.status).toBe(422)
+      expect(((await rejected.json()) as { reason: string }).reason).toBe(
+        "replay must start at the anchor",
+      )
+
+      const onAnchor = playTurn(mineEntry.core, mineEntry.meta, {
+        seed: 42,
+        mode: mineMode,
+        inputs: mineflagWinInputs(42, "beginner", { x: 4, y: 4 }),
+      })
+      expect(onAnchor.state.phase).toBe("won")
+      expect((await submitReplay(root, anchored.runId, onAnchor.replay)).status).toBe(200)
+
+      const badVersion = await fetch(`${root}/v1/boards/light-cycles/solo/seeds/42?version=1.2`)
+      expect(badVersion.status).toBe(400)
+      expect(await badVersion.json()).toEqual({ error: "invalid version" })
+      const longVersion = await fetch(
+        `${root}/v1/boards/light-cycles/solo/seeds/42?version=${"1".repeat(33)}.0.0`,
+      )
+      expect(longVersion.status).toBe(400)
+      expect(await longVersion.json()).toEqual({ error: "invalid version" })
+      const badAnchored = await fetch(`${root}/v1/boards/mineflag/beginner/seeds/42?anchored=yes`)
+      expect(badAnchored.status).toBe(400)
+      expect(await badAnchored.json()).toEqual({ error: "invalid anchored flag" })
+      expect((await fetch(`${root}/v1/boards/light-cycles/solo/seeds/01`)).status).toBe(400)
+      expect(
+        (await fetch(`${root}/v1/boards/light-cycles/solo/seeds/4294967296`)).status,
+      ).toBe(400)
+      expect(
+        (await fetch(`${root}/v1/boards/light-cycles/solo/seeds/4294967295`)).status,
+      ).toBe(200)
+    })
+  })
+
+  it("atomically grants one ranked try under concurrent starts", async () => {
+    const store = new MemoryStore()
+    const runTransaction = store.transaction.bind(store)
+    store.transaction = ((fn: Parameters<typeof store.transaction>[0]) =>
+      runTransaction(async (tx) => {
+        const delayedTx = {
+          ...tx,
+          async getSeedAttempt(seedKey: string, playerId: string) {
+            const result = await tx.getSeedAttempt(seedKey, playerId)
+            // Widen the read/write window so an unserialized transaction interleaves.
+            await new Promise((resolve) => setTimeout(resolve, 10))
+            return result
+          },
+        }
+        return fn(delayedTx)
+      })) as typeof store.transaction
+    await withServer({ store, rateLimits: SEED_RATE_LIMITS }, async (root) => {
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          postRun(root, {
+            gameId: "light-cycles",
+            modeId: "solo",
+            playerId: "seed-race",
+            seed: 777,
+          }),
+        ),
+      )
+      const bodies = await Promise.all(
+        responses.map(async (response) => {
+          expect(response.status).toBe(201)
+          return (await response.json()) as {
+            ranked: boolean
+            seedKey: string
+            attemptsUsed: number
+            attemptsLeft: number
+          }
+        }),
+      )
+      expect(bodies.filter((body) => body.ranked === true)).toHaveLength(1)
+      expect(bodies.filter((body) => body.ranked === false)).toHaveLength(4)
+      expect(new Set(bodies.map((body) => body.seedKey)).size).toBe(1)
+      expect(bodies.every((body) => body.attemptsUsed === 1 && body.attemptsLeft === 0)).toBe(
+        true,
+      )
+    })
+  })
+
+  it("marks later starts unranked, forbids pre-ranked practice, and rate-limits seed starts", async () => {
+    await withServer(
+      { rateLimits: { ...SEED_RATE_LIMITS, seedStartsPer10Min: 2 } },
+      async (root) => {
+        const first = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: "seed-later",
+          seed: 901,
+        })
+        expect(first.status).toBe(201)
+        const firstBody = (await first.json()) as { ranked: boolean; seedKey: string }
+        expect(firstBody.ranked).toBe(true)
+
+        const second = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: "seed-later",
+          seed: 901,
+        })
+        expect(second.status).toBe(201)
+        const secondBody = (await second.json()) as {
+          ranked: boolean
+          seedKey: string
+          attemptsUsed: number
+          attemptsLeft: number
+        }
+        expect(secondBody.ranked).toBe(false)
+        expect(secondBody.seedKey).toBe(firstBody.seedKey)
+        expect(secondBody.attemptsUsed).toBe(1)
+        expect(secondBody.attemptsLeft).toBe(0)
+
+        const practice = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: "seed-practice",
+          seed: 902,
+          ranked: false,
+          practice: true,
+        })
+        expect(practice.status).toBe(201)
+        expect(((await practice.json()) as { ranked: boolean }).ranked).toBe(true)
+
+        const third = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: "seed-later",
+          seed: 903,
+        })
+        expect(third.status).toBe(429)
+
+        const randomRun = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: "seed-later",
+        })
+        expect(randomRun.status).toBe(201)
+      },
+    )
+  })
+
+  it("writes ranked seed runs only to seed board and never persists board or XP for unranked runs", async () => {
+    const store = new MemoryStore()
+    await withServer({ store, rateLimits: SEED_RATE_LIMITS }, async (root) => {
+      const entry = verifiers["mineflag"]!
+      const mode = entry.meta.modes.find((candidate) => candidate.id === "beginner")!
+      const seed = 4242
+
+      const firstRes = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "seed-board-player",
+        seed,
+      })
+      expect(firstRes.status).toBe(201)
+      const first = (await firstRes.json()) as {
+        runId: string
+        seedKey: string
+        ranked: boolean
+      }
+      expect(first.ranked).toBe(true)
+
+      const worse = playTurn(entry.core, entry.meta, {
+        seed,
+        mode,
+        inputs: mineflagWinInputs(seed, "beginner", { x: 0, y: 0 }, 1),
+      })
+      expect(worse.state.phase).toBe("won")
+      const rankedSubmit = await submitReplay(root, first.runId, worse.replay)
+      expect(rankedSubmit.status).toBe(200)
+      const rankedBody = (await rankedSubmit.json()) as {
+        ok: boolean
+        ranked: boolean
+        seedKey: string
+        rank?: number
+        xp?: number
+        score: { value: number }
+      }
+      expect(rankedBody).toMatchObject({ ok: true, ranked: true, seedKey: first.seedKey })
+      expect(rankedBody.rank).toBe(1)
+      expect(rankedBody.xp).toBeGreaterThan(0)
+      expect(rankedBody.score.value).toBe(worse.replay.inputs.length)
+
+      const boardRes = await fetch(`${root}/v1/boards/mineflag/beginner/seeds/${seed}`)
+      expect(boardRes.status).toBe(200)
+      expect(boardRes.headers.get("cache-control")).toBe("public, max-age=30, s-maxage=30")
+      expect(boardRes.headers.get("access-control-allow-origin")).toBe("*")
+      const board = (await boardRes.json()) as {
+        gameId: string
+        modeId: string
+        gameVersion: string
+        seed: number
+        seedKey: string
+        anchored: boolean
+        period: string
+        entries: Array<{
+          playerId: string
+          ghostId?: string
+          score: { value: number }
+          xpLevel?: number
+          xpRank?: number
+        }>
+      }
+      expect(board).toMatchObject({
+        gameId: "mineflag",
+        modeId: "beginner",
+        gameVersion: entry.meta.version,
+        seed,
+        seedKey: first.seedKey,
+        anchored: false,
+        period: "seed",
+      })
+      expect(board.entries).toHaveLength(1)
+      expect(board.entries[0]?.playerId).toBe("seed-board-player")
+      expect(board.entries[0]?.ghostId).toBe(first.runId)
+      expect(board.entries[0]?.score.value).toBe(worse.replay.inputs.length)
+      expect(board.entries[0]?.xpLevel).toBeGreaterThan(0)
+      expect(board.entries[0]?.xpRank).toBeGreaterThan(0)
+
+      const allTime = (await fetch(`${root}/v1/boards/mineflag/beginner`).then((response) =>
+        response.json(),
+      )) as { entries: unknown[] }
+      expect(allTime.entries).toHaveLength(0)
+      const xpBefore = await store.getXp("seed-board-player")
+
+      const secondRes = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "seed-board-player",
+        seed,
+      })
+      expect(secondRes.status).toBe(201)
+      const second = (await secondRes.json()) as { runId: string; seedKey: string; ranked: boolean }
+      expect(second.ranked).toBe(false)
+
+      const optimal = playTurn(entry.core, entry.meta, {
+        seed,
+        mode,
+        inputs: mineflagWinInputs(seed, "beginner", { x: 0, y: 0 }),
+      })
+      expect(optimal.replay.inputs.length).toBeLessThan(worse.replay.inputs.length)
+      const unrankedSubmit = await submitReplay(root, second.runId, optimal.replay)
+      expect(unrankedSubmit.status).toBe(200)
+      const unrankedBody = (await unrankedSubmit.json()) as Record<string, unknown>
+      expect(unrankedBody).toEqual({
+        ok: true,
+        ranked: false,
+        score: expect.objectContaining({ value: optimal.replay.inputs.length }),
+        seedKey: second.seedKey,
+      })
+
+      const boardAfter = (await fetch(
+        `${root}/v1/boards/mineflag/beginner/seeds/${seed}`,
+      ).then((response) => response.json())) as {
+        entries: Array<{ ghostId?: string; score: { value: number } }>
+      }
+      expect(boardAfter.entries).toHaveLength(1)
+      expect(boardAfter.entries[0]?.ghostId).toBe(first.runId)
+      expect(boardAfter.entries[0]?.score.value).toBe(worse.replay.inputs.length)
+      const allTimeAfter = (await fetch(`${root}/v1/boards/mineflag/beginner`).then((response) =>
+        response.json(),
+      )) as { entries: unknown[] }
+      expect(allTimeAfter.entries).toHaveLength(0)
+      expect(await store.getXp("seed-board-player")).toEqual(xpBefore)
+      expect(await store.getGhost(second.runId)).toBeUndefined()
+      expect((await fetch(`${root}/v1/runs/${second.runId}/ghost`)).status).toBe(404)
+    })
+  })
+
+  it("isolates seed boards on gameVersion bump and returns 409 on stale-version submit", async () => {
+    const store = new MemoryStore()
+    const baseMeta = verifiers["light-cycles"]!.meta
+    const baseCore = verifiers["light-cycles"]!.core
+    const v1Verifiers = {
+      ...verifiers,
+      "light-cycles": { meta: { ...baseMeta, version: "1.3.0" }, core: baseCore },
+    }
+    const v2Verifiers = {
+      ...verifiers,
+      "light-cycles": { meta: { ...baseMeta, version: "1.4.0" }, core: baseCore },
+    }
+    const v1 = createArcadeServer({ store, verifiers: v1Verifiers, rateLimits: SEED_RATE_LIMITS })
+    const v2 = createArcadeServer({ store, verifiers: v2Verifiers, rateLimits: SEED_RATE_LIMITS })
+    const root1 = `http://127.0.0.1:${await v1.listen(0)}`
+    const root2 = `http://127.0.0.1:${await v2.listen(0)}`
+    try {
+      const startRes = await postRun(root1, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: "seed-version",
+        seed: 777,
+      })
+      expect(startRes.status).toBe(201)
+      const started = (await startRes.json()) as {
+        runId: string
+        gameVersion: string
+        seedKey: string
+      }
+      expect(started.gameVersion).toBe("1.3.0")
+      expect(started.seedKey).toBe("light-cycles:solo:1.3.0:seed:777")
+
+      const v2Meta = v2Verifiers["light-cycles"]!.meta
+      const v2Mode = v2Meta.modes.find((candidate) => candidate.id === "solo")!
+      const v2Replay = playRealtime(baseCore, v2Meta, {
+        seed: 777,
+        mode: v2Mode,
+        ticks: 4000,
+        inputs: [],
+      })
+      const stale = await submitReplay(root2, started.runId, v2Replay.replay)
+      expect(stale.status).toBe(409)
+      expect(await stale.json()).toEqual({
+        ok: false,
+        reason: "game version changed since this run started",
+      })
+
+      const v2StartRes = await postRun(root2, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: "seed-version",
+        seed: 777,
+      })
+      expect(v2StartRes.status).toBe(201)
+      const v2Started = (await v2StartRes.json()) as {
+        runId: string
+        gameVersion: string
+        seedKey: string
+        ranked: boolean
+      }
+      expect(v2Started.gameVersion).toBe("1.4.0")
+      expect(v2Started.seedKey).toBe("light-cycles:solo:1.4.0:seed:777")
+      expect(v2Started.ranked).toBe(true)
+      const v2Submit = await submitReplay(root2, v2Started.runId, v2Replay.replay)
+      expect(v2Submit.status).toBe(200)
+
+      const v2Board = (await fetch(`${root2}/v1/boards/light-cycles/solo/seeds/777`).then(
+        (response) => response.json(),
+      )) as {
+        gameVersion: string
+        entries: Array<{ playerId: string }>
+      }
+      expect(v2Board.gameVersion).toBe("1.4.0")
+      expect(v2Board.entries).toHaveLength(1)
+      expect(v2Board.entries[0]?.playerId).toBe("seed-version")
+
+      const v1Board = (await fetch(
+        `${root1}/v1/boards/light-cycles/solo/seeds/777?version=1.3.0`,
+      ).then((response) => response.json())) as {
+        gameVersion: string
+        seedKey: string
+        entries: unknown[]
+      }
+      expect(v1Board.gameVersion).toBe("1.3.0")
+      expect(v1Board.seedKey).toBe("light-cycles:solo:1.3.0:seed:777")
+      expect(v1Board.entries).toHaveLength(0)
+    } finally {
+      await v1.close()
+      await v2.close()
+    }
+  })
+
+  it("serves cached seed board with XP, scopes attempt status to owner, and computes targetComparison", async () => {
+    const store = new MemoryStore()
+    const at = Date.now()
+    await store.ensurePlayer("github:500", {
+      playerId: "linked-player",
+      providerId: "github:500",
+      displayName: "Linked Player",
+      createdAt: at,
+      updatedAt: at,
+    })
+    await withServer(
+      { store, requireAuth: false, rateLimits: SEED_RATE_LIMITS },
+      async (root) => {
+        const entry = verifiers["mineflag"]!
+        const mode = entry.meta.modes.find((candidate) => candidate.id === "beginner")!
+        const seed = 321
+
+        const ownerRes = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId: "seed-owner",
+          seed,
+        })
+        const ownerRun = (await ownerRes.json()) as { runId: string; seedKey: string }
+        const ownerWorse = playTurn(entry.core, entry.meta, {
+          seed,
+          mode,
+          inputs: mineflagWinInputs(seed, "beginner", { x: 0, y: 0 }, 2),
+        })
+        expect((await submitReplay(root, ownerRun.runId, ownerWorse.replay)).status).toBe(200)
+
+        const boardRes = await fetch(`${root}/v1/boards/mineflag/beginner/seeds/${seed}`)
+        expect(boardRes.status).toBe(200)
+        expect(boardRes.headers.get("cache-control")).toBe("public, max-age=30, s-maxage=30")
+        expect(boardRes.headers.get("access-control-allow-origin")).toBe("*")
+        const board = (await boardRes.json()) as {
+          gameId: string
+          modeId: string
+          seed: number
+          seedKey: string
+          anchored: boolean
+          period: string
+          entries: Array<{
+            playerId: string
+            ghostId?: string
+            xpLevel?: number
+            xpRank?: number
+          }>
+        }
+        expect(board).toMatchObject({
+          gameId: "mineflag",
+          modeId: "beginner",
+          seed,
+          seedKey: ownerRun.seedKey,
+          anchored: false,
+          period: "seed",
+        })
+        expect(board.entries).toHaveLength(1)
+        expect(board.entries[0]).toMatchObject({ playerId: "seed-owner", xpLevel: 1 })
+        expect(board.entries[0]?.xpRank).toBeGreaterThan(0)
+        const ownerGhostId = board.entries[0]!.ghostId!
+
+        const challengerRes = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId: "seed-challenger",
+          seed,
+          ghostId: ownerGhostId,
+        })
+        expect(challengerRes.status).toBe(201)
+        const challengerRun = (await challengerRes.json()) as { runId: string; ranked: boolean }
+        expect(challengerRun.ranked).toBe(true)
+        const better = playTurn(entry.core, entry.meta, {
+          seed,
+          mode,
+          inputs: mineflagWinInputs(seed, "beginner", { x: 0, y: 0 }),
+        })
+        expect(better.replay.inputs.length).toBe(ownerWorse.replay.inputs.length - 4)
+        const challengerSubmit = await submitReplay(root, challengerRun.runId, better.replay)
+        expect(challengerSubmit.status).toBe(200)
+        const challengerBody = (await challengerSubmit.json()) as {
+          ranked: boolean
+          targetComparison?: unknown
+        }
+        expect(challengerBody.ranked).toBe(true)
+        expect(challengerBody.targetComparison).toEqual({
+          outcome: "beat",
+          delta: 4,
+          decidedByTiebreak: false,
+        })
+
+        const fallbackSeed = 654
+        const fallbackOwnerRes = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId: "seed-fallback-owner",
+          seed: fallbackSeed,
+        })
+        const fallbackOwnerRun = (await fallbackOwnerRes.json()) as { runId: string }
+        const fallbackWin = playTurn(entry.core, entry.meta, {
+          seed: fallbackSeed,
+          mode,
+          inputs: mineflagWinInputs(fallbackSeed, "beginner", { x: 0, y: 0 }),
+        })
+        expect(
+          (await submitReplay(root, fallbackOwnerRun.runId, fallbackWin.replay)).status,
+        ).toBe(200)
+        const fallbackRes = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId: "seed-fallback-player",
+          seed: fallbackSeed,
+        })
+        const fallbackRun = (await fallbackRes.json()) as { runId: string }
+        const fallbackSubmit = await submitReplay(root, fallbackRun.runId, fallbackWin.replay)
+        expect(fallbackSubmit.status).toBe(200)
+        expect(((await fallbackSubmit.json()) as { targetComparison?: unknown }).targetComparison).toEqual(
+          { outcome: "tied", delta: 0, decidedByTiebreak: false },
+        )
+
+        const guestStatusRes = await fetch(
+          `${root}/v1/boards/mineflag/beginner/seeds/${seed}/player/seed-owner`,
+        )
+        expect(guestStatusRes.status).toBe(200)
+        expect(guestStatusRes.headers.get("cache-control")).toBe("no-store")
+        expect(guestStatusRes.headers.get("access-control-allow-origin")).toBe("*")
+        const guestStatus = (await guestStatusRes.json()) as {
+          attemptsUsed?: number
+          attemptsLeft?: number
+          nextRunRanked?: boolean
+          entry?: { playerId: string }
+          rank?: number
+        }
+        expect(guestStatus).toMatchObject({
+          attemptsUsed: 1,
+          attemptsLeft: 0,
+          nextRunRanked: false,
+        })
+        expect(guestStatus.entry?.playerId).toBe("seed-owner")
+        expect(guestStatus.rank).toBeGreaterThan(0)
+
+        const freshStatus = (await fetch(
+          `${root}/v1/boards/mineflag/beginner/seeds/${seed}/player/brand-new-guest`,
+        ).then((response) => response.json())) as {
+          attemptsUsed?: number
+          attemptsLeft?: number
+          nextRunRanked?: boolean
+          entry?: unknown
+        }
+        expect(freshStatus).toMatchObject({
+          attemptsUsed: 0,
+          attemptsLeft: 1,
+          nextRunRanked: true,
+        })
+        expect(freshStatus.entry).toBeUndefined()
+
+        const linkedStatusRes = await fetch(
+          `${root}/v1/boards/mineflag/beginner/seeds/${seed}/player/linked-player`,
+        )
+        expect(linkedStatusRes.status).toBe(200)
+        expect(linkedStatusRes.headers.get("cache-control")).toBe("private, max-age=15")
+        const linkedStatus = (await linkedStatusRes.json()) as Record<string, unknown>
+        expect(linkedStatus.playerId).toBe("linked-player")
+        expect(linkedStatus).not.toHaveProperty("attemptsUsed")
+        expect(linkedStatus).not.toHaveProperty("attemptsLeft")
+        expect(linkedStatus).not.toHaveProperty("nextRunRanked")
+
+        expect(
+          (
+            await fetch(
+              `${root}/v1/boards/mineflag/beginner/seeds/${seed}/player/me`,
+            )
+          ).status,
+        ).toBe(401)
+      },
+    )
+  })
+
+  it("rate-limits seed status reads", async () => {
+    await withServer(
+      { rateLimits: { ...SEED_RATE_LIMITS, seedStatusPerMin: 1 } },
+      async (root) => {
+        const first = await fetch(
+          `${root}/v1/boards/light-cycles/solo/seeds/42/player/someone`,
+        )
+        expect(first.status).toBe(200)
+        const second = await fetch(
+          `${root}/v1/boards/light-cycles/solo/seeds/42/player/someone`,
+        )
+        expect(second.status).toBe(429)
+      },
+    )
+  })
+
+  it("ghost descriptor omits inputs/tokens/playerId and survives all-time PB overwrite", async () => {
+    const store = new MemoryStore()
+    const at = Date.now()
+    await store.ensurePlayer("guest:ghost-pb-player", {
+      playerId: "ghost-pb-player",
+      providerId: "guest:ghost-pb-player",
+      displayName: "Ghost PB Player",
+      createdAt: at,
+      updatedAt: at,
+    })
+    await withServer({ store, rateLimits: SEED_RATE_LIMITS }, async (root) => {
+      const entry = verifiers["mineflag"]!
+      const mode = entry.meta.modes.find((candidate) => candidate.id === "beginner")!
+
+      const firstRes = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "ghost-pb-player",
+      })
+      const first = (await firstRes.json()) as { runId: string; seed: number }
+      const firstWin = playTurn(entry.core, entry.meta, {
+        seed: first.seed,
+        mode,
+        inputs: mineflagWinInputs(first.seed, "beginner", { x: 0, y: 0 }, 40),
+      })
+      expect((await submitReplay(root, first.runId, firstWin.replay)).status).toBe(200)
+      const firstGhostId = first.runId
+
+      const descriptorRes = await fetch(`${root}/v1/runs/${firstGhostId}/ghost`)
+      expect(descriptorRes.status).toBe(200)
+      expect(descriptorRes.headers.get("cache-control")).toBe("no-store")
+      const descriptor = (await descriptorRes.json()) as Record<string, unknown> & {
+        score?: { value: number }
+      }
+      expect(descriptor).toMatchObject({
+        ghostId: firstGhostId,
+        gameId: "mineflag",
+        modeId: "beginner",
+        seed: first.seed,
+        gameVersion: entry.meta.version,
+        displayName: "Ghost PB Player",
+        versionMatch: true,
+      })
+      expect(descriptor.score?.value).toBe(firstWin.replay.inputs.length)
+      for (const forbidden of ["inputs", "replay", "playerId", "token", "tokens", "account"]) {
+        expect(descriptor).not.toHaveProperty(forbidden)
+      }
+      expect(JSON.stringify(descriptor)).not.toContain('"inputs"')
+
+      const originBoardBefore = (await fetch(
+        `${root}/v1/boards/mineflag/beginner/seeds/${first.seed}`,
+      ).then((response) => response.json())) as {
+        seedKey: string
+        entries: Array<{ ghostId?: string }>
+      }
+      expect(originBoardBefore.seedKey).toBe(
+        `mineflag:beginner:${entry.meta.version}:seed:${first.seed}`,
+      )
+      expect(originBoardBefore.entries[0]?.ghostId).toBe(firstGhostId)
+
+      const secondRes = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "ghost-pb-player",
+      })
+      const second = (await secondRes.json()) as { runId: string; seed: number }
+      const secondWin = playTurn(entry.core, entry.meta, {
+        seed: second.seed,
+        mode,
+        inputs: mineflagWinInputs(second.seed, "beginner", { x: 0, y: 0 }),
+      })
+      const secondSubmit = await submitReplay(root, second.runId, secondWin.replay)
+      expect(secondSubmit.status).toBe(200)
+      const secondBody = (await secondSubmit.json()) as { best: { value: number } }
+      expect(secondBody.best.value).toBe(secondWin.replay.inputs.length)
+
+      const allTime = (await fetch(`${root}/v1/boards/mineflag/beginner`).then((response) =>
+        response.json(),
+      )) as { entries: Array<{ playerId: string; ghostId?: string }> }
+      const mine = allTime.entries.find((item) => item.playerId === "ghost-pb-player")
+      expect(mine?.ghostId).toBe(second.runId)
+
+      const stillThere = await fetch(`${root}/v1/runs/${firstGhostId}/ghost`)
+      expect(stillThere.status).toBe(200)
+      expect(((await stillThere.json()) as { versionMatch: boolean }).versionMatch).toBe(true)
+      const originBoardAfter = (await fetch(
+        `${root}/v1/boards/mineflag/beginner/seeds/${first.seed}`,
+      ).then((response) => response.json())) as {
+        entries: Array<{ ghostId?: string }>
+      }
+      expect(originBoardAfter.entries[0]?.ghostId).toBe(firstGhostId)
+
+      await store.transaction(async (tx) => {
+        await tx.putGhost({
+          ghostId: "bbbbbbbbbbbbbbbbbbbbbbbb",
+          playerId: "legacy",
+          gameId: "removed-game",
+          modeId: "solo",
+          seed: 5,
+          createdAt: 1,
+        })
+        await tx.putGhost({
+          ghostId: "aaaaaaaaaaaaaaaaaaaaaaaa",
+          playerId: "legacy",
+          gameId: "mineflag",
+          modeId: "beginner",
+          seed: 5,
+          createdAt: 1,
+        })
+      })
+      expect((await fetch(`${root}/v1/runs/bbbbbbbbbbbbbbbbbbbbbbbb/ghost`)).status).toBe(404)
+      const legacy = (await fetch(`${root}/v1/runs/aaaaaaaaaaaaaaaaaaaaaaaa/ghost`).then(
+        (response) => response.json(),
+      )) as Record<string, unknown>
+      expect(legacy.versionMatch).toBe(false)
+      expect(legacy).not.toHaveProperty("gameVersion")
+    })
   })
 })

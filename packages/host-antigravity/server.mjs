@@ -91,7 +91,16 @@ const session = createHostSession({
   },
 })
 
-app.api("/api/start", (data) => session.start(data.gameId, data.modeId), "POST")
+app.api(
+  "/api/start",
+  (data) =>
+    session.start(data.gameId, data.modeId, {
+      ...(data.seed !== undefined ? { seed: data.seed } : {}),
+      ...(data.ghostId !== undefined ? { ghostId: data.ghostId } : {}),
+      ...(data.anchored !== undefined ? { anchored: data.anchored } : {}),
+    }),
+  "POST",
+)
 app.api("/api/submit", (data) => session.submit(data.runId, data.replay), "POST")
 app.api("/api/best", (data) => session.best(data.gameId, data.modeId), "POST")
 app.api("/api/board", (data) => session.board(data.gameId, data.modeId), "POST")
@@ -109,6 +118,24 @@ app.api("/api/daily-start", async (data) => {
 }, "POST")
 app.api("/api/daily-board", (data) => session.dailyBoard(data.challengeId), "POST")
 app.api("/api/ghost", (data) => session.ghost(data.ghostId), "POST")
+app.api(
+  "/api/seed-board",
+  (data) =>
+    session.seedBoard(data.gameId, data.modeId, data.seed, {
+      ...(data.version !== undefined ? { version: data.version } : {}),
+      ...(data.anchored !== undefined ? { anchored: data.anchored } : {}),
+    }),
+  "POST",
+)
+app.api(
+  "/api/seed-status",
+  (data) =>
+    session.seedStatus(data.gameId, data.modeId, data.seed, {
+      ...(data.version !== undefined ? { version: data.version } : {}),
+      ...(data.anchored !== undefined ? { anchored: data.anchored } : {}),
+    }),
+  "POST",
+)
 app.api("/api/profile", () => session.profile(), "POST")
 app.api(
   "/api/status",

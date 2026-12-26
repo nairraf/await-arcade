@@ -18,7 +18,14 @@ import { createRunner, el, ensureStyle, type GameRunner } from "@await-arcade/fr
 import { createSelect } from "./select"
 import { openAuthModal } from "./auth-modal"
 import { type BoardsState, renderBoardsView } from "./boards-view"
-import { formatDailyScore, formatDuration, formatScore, isBetter, scoreLabel } from "./format"
+import {
+  formatBoardScore,
+  formatDailyScore,
+  formatDuration,
+  formatScore,
+  isBetter,
+  scoreLabel,
+} from "./format"
 import { LocalHost } from "./host"
 import { hasTurnClock, rankingHint, ranksByMoves, showsClock, showsServerTime } from "./ranking"
 import { styles } from "./styles"
@@ -34,9 +41,18 @@ import {
   pauseOverlayCopy,
   randomSeed,
   renderBoardRow,
+  renderSeedLegend,
+  seedWarning,
+  targetComparisonLabel,
   themeLabel,
   type ThemeMode,
 } from "./ui"
+
+const NORMAL_LEAVE_MESSAGE = "Leave this run? Your score will not be submitted."
+const SEED_LEAVE_MESSAGE =
+  "Leave this seed run? Your 1 ranked try is already used; the next run will be unranked."
+const SEED_RESTART_MESSAGE =
+  "Restart this seed run? Your 1 ranked try is already used; the next run will be unranked."
 
 export interface ArcadeOptions {
   readonly root: HTMLElement
@@ -57,6 +73,23 @@ export interface Arcade {
 interface ActiveGame {
   runner: GameRunner<any, any>
   cleanup: () => void
+}
+
+interface SeedStartOptions {
+  readonly seed: number
+  readonly anchored?: boolean
+  readonly ghostId?: string
+  readonly targetName?: string
+}
+
+interface SeedPreStartOptions {
+  readonly entry: GameEntry
+  readonly modeId: string
+  readonly seed: number
+  readonly ghostId?: string
+  readonly anchored?: boolean
+  readonly ghost?: GhostRun
+  readonly notice?: string
 }
 
 export function createArcade(options: ArcadeOptions): Arcade {
@@ -143,7 +176,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
     if (
       runInProgress &&
       typeof globalThis.confirm === "function" &&
-      !globalThis.confirm("Leave this run? The replay will not be submitted.")
+      !globalThis.confirm(activeSeedRun ? SEED_LEAVE_MESSAGE : NORMAL_LEAVE_MESSAGE)
     ) {
       return
     }
@@ -200,7 +233,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
     if (
       runInProgress &&
       typeof globalThis.confirm === "function" &&
-      !globalThis.confirm("Leave this run? The replay will not be submitted.")
+      !globalThis.confirm(activeSeedRun ? SEED_LEAVE_MESSAGE : NORMAL_LEAVE_MESSAGE)
     ) {
       return
     }
@@ -213,6 +246,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
   const main = el("main", "arcade-main")
   const localOnly = host.name === "local"
   const online = host.board !== undefined && !localOnly
+  const canPlaySeed = Boolean(host.start && host.seedBoard && host.name !== "local")
   const hostLabel =
     host.name === "local"
       ? "Local"
@@ -274,6 +308,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
   let active: ActiveGame | undefined
   let playGeneration = 0
   let runInProgress = false
+  let activeSeedRun: { readonly seed: number; readonly ranked: boolean } | undefined
   let onAttentionPause: ((event: AgentAttentionEvent) => void) | undefined
 
   const unsubscribeAttention = host.onAgentAttention?.((event) => {
@@ -282,6 +317,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
 
   const destroyActive = (): void => {
     runInProgress = false
+    activeSeedRun = undefined
     onAttentionPause = undefined
     if (!active) return
     active.cleanup()
@@ -563,8 +599,11 @@ export function createArcade(options: ArcadeOptions): Arcade {
       onPlayGame: (entry, modeId, challenge) => {
         void playGame(entry, modeId, challenge)
       },
+      onPlaySeed: (entry, modeId, seed) => {
+        void openPreStart({ entry, modeId, seed })
+      },
       onStartPractice: (entry, item) => {
-        void startPractice(entry, item)
+        void startSeedFromRow(entry, item)
       },
       onOpenAuth: openAuth,
       onNavigate: (nextGameId, nextModeId, nextDaily) => {
@@ -572,22 +611,199 @@ export function createArcade(options: ArcadeOptions): Arcade {
       },
     })
 
-  const startPractice = async (
-    entry: GameEntry,
-    item: BoardEntry,
-  ): Promise<void> => {
-    if (!item.ghostId || !host.ghost) return
+  const copySeed = (seed: number): void => {
+    const value = String(seed)
+    const done = (): void => host.toast("Seed copied")
+    const fail = (): void => host.toast("Could not copy seed")
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(value).then(done, fail)
+      } else {
+        fail()
+      }
+    } catch {
+      fail()
+    }
+  }
+
+  const openPreStart = async (options: SeedPreStartOptions): Promise<void> => {
+    const { entry, modeId, seed, ghostId, anchored = false, ghost, notice } = options
+    if (!canPlaySeed || !host.seedBoard) return
+    const generation = ++playGeneration
+    homeButton.hidden = false
+    clearDailyUi()
+    destroyActive()
+    main.replaceChildren()
+    main.append(el("div", "arcade-empty", "Loading seed…"))
+
+    const mode = entry.meta.modes.find((item) => item.id === modeId) ?? entry.meta.modes[0]
+    if (!mode) return
+    const returnToBoards = (): void => {
+      if (host.board) void showBoards(entry.meta.id, mode.id)
+      else showLauncher()
+    }
+    const query = {
+      gameId: entry.meta.id,
+      modeId: mode.id,
+      seed,
+      ...(anchored ? { anchored: true } : {}),
+    }
+    let seedBoard: Awaited<ReturnType<NonNullable<GameHost["seedBoard"]>>>
+    let auth = authState
+    let status: Awaited<ReturnType<NonNullable<GameHost["seedStatus"]>>> | undefined
+    try {
+      const [boardResult, authResult] = await Promise.all([
+        host.seedBoard(query),
+        host.authState
+          ? host.authState().catch(() => authState)
+          : Promise.resolve(authState),
+      ])
+      seedBoard = boardResult
+      auth = authResult
+      if (auth?.signedIn && host.seedStatus) {
+        status = await host.seedStatus(query).catch(() => undefined)
+      }
+    } catch (error) {
+      if (generation !== playGeneration) return
+      host.toast(errorMessage(error))
+      returnToBoards()
+      return
+    }
+    if (generation !== playGeneration) return
+
+    const signedOut = auth !== undefined && !auth.signedIn
+    const ranked = !signedOut && (status ? status.nextRunRanked !== false : true)
+    const badgeText = signedOut ? "Sign in to play seed" : ranked ? "1 ranked try" : "Unranked"
+    const section = el("section", "arcade-seed-pre-start")
+    section.style.setProperty("--game-accent-dark", entry.meta.theme?.accent ?? "#22d3ee")
+    section.style.setProperty("--game-accent-2-dark", entry.meta.theme?.accent2 ?? "#f472b6")
+    section.dataset.mode = entry.meta.theme?.mode ?? "neon"
+    const card = el("div", "arcade-seed-card")
+    const heading = el("div", "arcade-seed-heading")
+    heading.append(
+      el("div", "arcade-kicker", "SAME SEED"),
+      el("h2", "arcade-seed-title", `${entry.meta.title} · ${mode.title}`),
+      el("div", "arcade-seed-number", `Seed #${seed}`),
+    )
+    card.append(heading, el("span", "arcade-seed-badge", badgeText))
+    if (notice) card.append(el("div", "arcade-seed-notice", notice))
+    if (ghost && ghost.versionMatch === true && ghost.score) {
+      const targetName = ghost.displayName ?? "That player"
+      card.append(
+        el(
+          "div",
+          "arcade-seed-target",
+          `Target: ${targetName}'s run — ${formatScore(ghost.score, entry.meta)}`,
+        ),
+      )
+    }
+    card.append(
+      el(
+        "div",
+        "arcade-seed-warning",
+        signedOut
+          ? "Sign in to play seed runs and keep your 1 ranked try on this seed."
+          : seedWarning(ranked),
+      ),
+    )
+
+    const seedActions = el("div", "arcade-seed-actions")
+    const copy = el("button", "arcade-btn", "Copy seed")
+    copy.type = "button"
+    copy.addEventListener("click", () => copySeed(seed))
+    seedActions.append(copy)
+
+    const preview = el("div", "arcade-seed-preview arcade-board-list")
+    const entries = seedBoard.entries
+    if (entries.length === 0) {
+      preview.append(el("div", "arcade-empty", "No ranked runs yet on this seed. Be the first."))
+    } else {
+      entries.slice(0, 3).forEach((item, index) => {
+        preview.append(
+          renderBoardRow(item, index, entry.meta, auth?.playerId, "", formatBoardScore),
+        )
+      })
+    }
+    const fullList = el("div", "arcade-seed-full-list arcade-board-list")
+    fullList.hidden = true
+    if (entries.length > 3) {
+      entries.forEach((item, index) => {
+        fullList.append(
+          renderBoardRow(item, index, entry.meta, auth?.playerId, "", formatBoardScore),
+        )
+      })
+    }
+    const seedBoardButton = el("button", "arcade-btn", "Seed leaderboard")
+    seedBoardButton.type = "button"
+    seedBoardButton.addEventListener("click", () => {
+      if (entries.length <= 3) return
+      fullList.hidden = !fullList.hidden
+    })
+    seedActions.append(seedBoardButton)
+    card.append(
+      el("div", "arcade-overlay-kicker", "TOP PLAYS ON THIS SEED"),
+      preview,
+      fullList,
+      seedActions,
+    )
+
+    const cardActions = el("div", "arcade-overlay-actions")
+    if (signedOut) {
+      const signIn = el("button", "arcade-btn arcade-btn-primary", "Sign in to play seed")
+      signIn.type = "button"
+      signIn.addEventListener("click", openAuth)
+      cardActions.append(signIn)
+    } else {
+      const start = el("button", "arcade-btn arcade-btn-primary", "Start run")
+      start.type = "button"
+      start.addEventListener("click", () => {
+        void playGame(entry, mode.id, undefined, {
+          seed,
+          anchored,
+          ...(ghostId ? { ghostId } : {}),
+          ...(ghost?.versionMatch === true && ghost.displayName
+            ? { targetName: ghost.displayName }
+            : {}),
+        })
+      })
+      cardActions.append(start)
+    }
+    const cancel = el("button", "arcade-btn", "Cancel")
+    cancel.type = "button"
+    cancel.addEventListener("click", returnToBoards)
+    cardActions.append(cancel)
+    card.append(cardActions)
+    section.append(card)
+    main.replaceChildren(section)
+  }
+
+  const startSeedFromRow = async (entry: GameEntry, item: BoardEntry): Promise<void> => {
+    if (!item.ghostId || !host.ghost || !canPlaySeed) return
     try {
       const ghost = await host.ghost(item.ghostId)
       if (ghost.gameId !== entry.meta.id) {
-        host.toast("That practice run belongs to another cartridge.")
+        host.toast("That run belongs to another cartridge.")
         return
       }
       const mode =
         entry.meta.modes.find((candidate) => candidate.id === ghost.modeId) ??
         entry.meta.modes.find((candidate) => candidate.ranked !== false)
       if (!mode) return
-      void playGame(entry, mode.id, undefined, ghost)
+      const matches = ghost.versionMatch === true
+      const notice = matches
+        ? undefined
+        : ghost.gameVersion
+          ? `Played on v${ghost.gameVersion}. This run starts fresh on the current version.`
+          : "Older run (version unknown). This run starts fresh on the current version."
+      await openPreStart({
+        entry,
+        modeId: mode.id,
+        seed: ghost.seed,
+        ...(matches ? { ghostId: ghost.ghostId } : {}),
+        anchored: Boolean(ghost.anchor),
+        ghost,
+        ...(notice ? { notice } : {}),
+      })
     } catch (error) {
       host.toast(errorMessage(error))
     }
@@ -597,7 +813,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
     entry: GameEntry,
     modeId: string,
     daily?: DailyChallenge,
-    ghost?: GhostRun,
+    seedStart?: SeedStartOptions,
   ): Promise<void> => {
     const generation = ++playGeneration
     homeButton.hidden = false
@@ -609,7 +825,8 @@ export function createArcade(options: ArcadeOptions): Arcade {
     const mode = entry.meta.modes.find((item) => item.id === modeId) ?? entry.meta.modes[0]
     if (!mode) return
 
-    const isRankedMode = mode.ranked !== false && !ghost
+    const isRankedMode = mode.ranked !== false
+    const isSeedRequest = seedStart !== undefined
     let session: {
       seed: number
       runId?: string
@@ -617,11 +834,15 @@ export function createArcade(options: ArcadeOptions): Arcade {
       challengeId?: string
       attempt?: number
       attemptsLeft?: number
+      seedKey?: string
+      ranked?: boolean
+      anchored?: boolean
+      ghostId?: string
+      targetName?: string
+      isSeedRun?: boolean
     }
     try {
-      if (ghost) {
-        session = { seed: ghost.seed, ...(ghost.anchor ? { anchor: ghost.anchor } : {}) }
-      } else if (daily) {
+      if (daily) {
         if (!host.startDaily) throw new Error("The daily challenge is not available.")
         const started = await host.startDaily(daily.challengeId)
         const anchor = started.anchor ?? daily.anchor
@@ -633,6 +854,28 @@ export function createArcade(options: ArcadeOptions): Arcade {
           attemptsLeft: started.attemptsLeft,
           ...(anchor ? { anchor } : {}),
         }
+      } else if (seedStart) {
+        if (!host.start) throw new Error("Same-seed play is not available.")
+        const started = await host.start({
+          gameId: entry.meta.id,
+          modeId: mode.id,
+          seed: seedStart.seed,
+          ...(seedStart.anchored ? { anchored: true } : {}),
+          ...(seedStart.ghostId ? { ghostId: seedStart.ghostId } : {}),
+        })
+        const anchor = started.anchor
+        session = {
+          seed: started.seed,
+          ...(started.runId !== undefined ? { runId: started.runId } : {}),
+          ...(started.seedKey !== undefined ? { seedKey: started.seedKey } : {}),
+          ranked: started.ranked ?? true,
+          isSeedRun: true,
+          anchored: Boolean(seedStart.anchored || anchor),
+          ...(seedStart.ghostId ? { ghostId: seedStart.ghostId } : {}),
+          ...(seedStart.targetName ? { targetName: seedStart.targetName } : {}),
+          ...(anchor ? { anchor } : {}),
+          ...(started.attemptsLeft !== undefined ? { attemptsLeft: started.attemptsLeft } : {}),
+        }
       } else if (!isRankedMode) {
         session = { seed: randomSeed() }
       } else {
@@ -642,10 +885,10 @@ export function createArcade(options: ArcadeOptions): Arcade {
       }
     } catch (error) {
       if (generation !== playGeneration) return
-      if (daily) {
+      if (daily || isSeedRequest) {
         const message = errorMessage(error)
         host.toast(message)
-        if (/sign in again/i.test(message) && host.authState) openAuth()
+        if (/sign[- ]?in/i.test(message) && host.authState) openAuth()
         showLauncher()
         return
       }
@@ -661,8 +904,11 @@ export function createArcade(options: ArcadeOptions): Arcade {
     main.replaceChildren()
 
     const isDaily = Boolean(daily)
-    const best = ghost || isDaily || !isRankedMode ? undefined : host.best(entry.meta.id, mode.id)
-    const bestLabel = ghost ? "Practice" : isDaily ? "Daily best" : scoreLabel(entry.meta)
+    const isSeedRun = Boolean(session.isSeedRun)
+    const isRankedSeed = isSeedRun && session.ranked !== false
+    if (isSeedRun) activeSeedRun = { seed: session.seed, ranked: isRankedSeed }
+    const best = isDaily || isSeedRun || !isRankedMode ? undefined : host.best(entry.meta.id, mode.id)
+    const bestLabel = isDaily ? "Daily best" : isSeedRun ? "Seed best" : scoreLabel(entry.meta)
     const section = el("section", "arcade-game")
     section.style.setProperty("--game-accent-dark", entry.meta.theme?.accent ?? "#22d3ee")
     section.style.setProperty("--game-accent-2-dark", entry.meta.theme?.accent2 ?? "#f472b6")
@@ -672,8 +918,8 @@ export function createArcade(options: ArcadeOptions): Arcade {
     const cartridgeBest = el(
       "div",
       "arcade-cartridge-score",
-      ghost
-        ? "Unranked · ghost practice"
+      isSeedRun
+        ? `Same seed · #${session.seed}`
         : !isRankedMode
           ? "Unranked"
           : `${bestLabel}: ${best ? formatScore(best, entry.meta) : "—"}`,
@@ -683,8 +929,14 @@ export function createArcade(options: ArcadeOptions): Arcade {
       ...(daily
         ? [el("span", "arcade-cartridge-badge arcade-cartridge-daily", `DAILY ${session.attempt ?? 1}/3`)]
         : []),
-      ...(ghost
-        ? [el("span", "arcade-cartridge-badge arcade-cartridge-daily", "PRACTICE")]
+      ...(isSeedRun
+        ? [
+            el(
+              "span",
+              `arcade-cartridge-badge${isRankedSeed ? " arcade-cartridge-daily" : ""}`,
+              isRankedSeed ? "1 RANKED TRY" : "UNRANKED",
+            ),
+          ]
         : []),
       el("div", "arcade-cartridge-title", entry.meta.title),
       cartridgeBest,
@@ -695,13 +947,13 @@ export function createArcade(options: ArcadeOptions): Arcade {
     back.title = "Back to the lobby"
     back.type = "button"
     back.addEventListener("click", () => {
-      if (
-        daily &&
-        runInProgress &&
-        typeof globalThis.confirm === "function" &&
-        !globalThis.confirm("Leave the daily? This consumes the attempt.")
-      ) {
-        return
+      if (runInProgress && typeof globalThis.confirm === "function") {
+        const leaveMessage = daily
+          ? "Leave the daily? This consumes the attempt."
+          : isSeedRun
+            ? SEED_LEAVE_MESSAGE
+            : undefined
+        if (leaveMessage && !globalThis.confirm(leaveMessage)) return
       }
       showLauncher()
     })
@@ -744,7 +996,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
           if (next) chooseMode(next.id)
         },
       })
-      if (daily || ghost) {
+      if (daily || isSeedRun) {
         groupSelect.setDisabled(true)
         variantSelect.setDisabled(true)
       }
@@ -762,7 +1014,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
         value: mode.id,
         onChange: chooseMode,
       })
-      if (daily || ghost) modeSelect.setDisabled(true)
+      if (daily || isSeedRun) modeSelect.setDisabled(true)
       actions.append(modeSelect.root)
     }
 
@@ -772,19 +1024,26 @@ export function createArcade(options: ArcadeOptions): Arcade {
     const restart = el("button", "arcade-btn", "Restart")
     restart.type = "button"
 
+    const seedRestart: SeedStartOptions | undefined = isSeedRun
+      ? {
+          seed: session.seed,
+          ...(session.anchored ? { anchored: true } : {}),
+          ...(session.ghostId ? { ghostId: session.ghostId } : {}),
+          ...(session.targetName ? { targetName: session.targetName } : {}),
+        }
+      : undefined
     const restartRun = (): void => {
-      if (
-        daily &&
-        typeof globalThis.confirm === "function" &&
-        !globalThis.confirm("Restart the daily? This consumes another attempt.")
-      ) {
-        return
+      if (typeof globalThis.confirm === "function") {
+        if (daily && !globalThis.confirm("Restart the daily? This consumes another attempt.")) {
+          return
+        }
+        if (isSeedRun && !daily && !globalThis.confirm(SEED_RESTART_MESSAGE)) return
       }
-      void playGame(entry, mode.id, daily, ghost)
+      void playGame(entry, mode.id, daily, seedRestart)
     }
 
     actions.append(pause, restart)
-    if (isRankedMode && (host.board || (isDaily && host.dailyBoard))) {
+    if ((isRankedMode || isDaily || isSeedRun) && (host.board || (isDaily && host.dailyBoard))) {
       const boardButton = el("button", "arcade-btn", "Leaderboard")
       boardButton.type = "button"
       boardButton.addEventListener("click", () => {
@@ -810,7 +1069,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
     const hud = el("div", "arcade-hud")
     hud.append(score.root, bestCell.root, time.root)
 
-    if (host.loadBest && !isDaily && isRankedMode) {
+    if (host.loadBest && !isDaily && !isSeedRun && isRankedMode) {
       void host
         .loadBest(entry.meta.id, mode.id)
         .then((remote) => {
@@ -1008,7 +1267,6 @@ export function createArcade(options: ArcadeOptions): Arcade {
       result: RunResult<any>,
       submit: SubmitResult,
       previousBest: Score | undefined,
-      practice = false,
     ): void => {
       const currentKey = submit.score?.detail?.rankKey
       const bestKey = submit.best?.detail?.rankKey
@@ -1018,8 +1276,11 @@ export function createArcade(options: ArcadeOptions): Arcade {
         : typeof currentKey === "string" && typeof bestKey === "string"
           ? currentKey === bestKey && currentKey !== previousKey
           : submit.best !== undefined && isBetter(submit.best, previousBest)
-      const kicker = practice
-        ? "PRACTICE · UNRANKED"
+      const seedRanked = session.ranked !== false
+      const kicker = isSeedRun
+        ? seedRanked
+          ? "SAME SEED · RANKED"
+          : "SAME SEED · UNRANKED"
         : daily
           ? `DAILY ATTEMPT ${session.attempt ?? 1}/3`
           : !result.score.ranked
@@ -1030,29 +1291,37 @@ export function createArcade(options: ArcadeOptions): Arcade {
       const title = result.score.won ? "You win." : "Run over."
       const detailParts: string[] = []
 
-      if (practice) {
-        detailParts.push(
-          "Ghost practice on the same seed. Unranked; no leaderboard entry or daily attempt used.",
-        )
-        detailParts.push(`Your practice score: ${formatScore(result.score, entry.meta)}.`)
-      } else if (daily) detailParts.push(`Daily attempt ${session.attempt ?? 1} of 3.`)
-      if (!practice) {
+      if (isSeedRun) {
+        if (!seedRanked || submit.ranked === false) {
+          detailParts.push("Unranked run on this seed — no seed leaderboard entry or XP.")
+        } else if (submit.ok) {
+          detailParts.push("Same-seed leaderboard updated.")
+        } else {
+          detailParts.push(submit.reason ?? "Submission failed.")
+        }
+        if (submit.targetComparison) {
+          detailParts.push(
+            `${targetComparisonLabel(submit.targetComparison, session.targetName)}.`,
+          )
+        }
+      } else if (daily) {
+        detailParts.push(`Daily attempt ${session.attempt ?? 1} of 3.`)
         if (!result.score.ranked) {
           detailParts.push("This run is not eligible for the leaderboard.")
         } else if (submit.ok) {
           detailParts.push(
-            improved
-              ? daily
-                ? "Daily best saved."
-                : "Personal best saved."
-              : daily
-                ? "Daily best stands."
-                : "Personal best stands.",
+            improved ? "Daily best saved." : "Daily best stands.",
           )
         } else detailParts.push(submit.reason ?? "Submission failed.")
-      }
+      } else if (!result.score.ranked) {
+        detailParts.push("This run is not eligible for the leaderboard.")
+      } else if (submit.ok) {
+        detailParts.push(improved ? "Personal best saved." : "Personal best stands.")
+      } else detailParts.push(submit.reason ?? "Submission failed.")
 
-      if (submit.rank !== undefined) detailParts.push(`Rank #${submit.rank}`)
+      if (submit.rank !== undefined) {
+        detailParts.push(isSeedRun ? `Seed rank #${submit.rank}` : `Rank #${submit.rank}`)
+      }
       if (submit.xp !== undefined && submit.xp > 0) detailParts.push(`+${submit.xp} XP`)
       const serverTimed = showsServerTime(entry.meta, Boolean(daily))
       if (daily && submit.score) {
@@ -1084,7 +1353,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
           ? formatDailyScore(submit.best, entry.meta)
           : formatScore(submit.best, entry.meta)
         bestCell.value.textContent = bestText
-        cartridgeBest.textContent = `${bestLabel}: ${bestText}`
+        if (!isSeedRun) cartridgeBest.textContent = `${bestLabel}: ${bestText}`
       }
 
       const again = button("Play again", true, restartRun)
@@ -1098,6 +1367,14 @@ export function createArcade(options: ArcadeOptions): Arcade {
         hideOverlay()
       })
       const actions = [again, backToGame]
+      if (isSeedRun && host.seedBoard) {
+        actions.push(button("Copy seed", false, () => copySeed(session.seed)))
+        actions.push(
+          button("Seed leaderboard", false, () => {
+            void showBoard({ seed: session.seed, anchored: Boolean(session.anchored) })
+          }),
+        )
+      }
       if (host.board || (daily && host.dailyBoard)) {
         actions.push(
           button(daily ? "Daily leaderboard" : "Leaderboard", false, () => {
@@ -1119,7 +1396,7 @@ export function createArcade(options: ArcadeOptions): Arcade {
           }),
         )
       }
-      const displayScore = !practice && submit.ok && submit.score ? submit.score : result.score
+      const displayScore = submit.ok && submit.score ? submit.score : result.score
       score.value.textContent = formatScore(displayScore, entry.meta)
 
       const openGameOver = (): void => {
@@ -1184,15 +1461,19 @@ export function createArcade(options: ArcadeOptions): Arcade {
         } else if (entry.meta.kind === "turn") {
           time.value.textContent = result.score.won ? "Won" : "Lost"
         }
-        const previousBest = ghost || isDaily || !isRankedMode ? undefined : host.best(entry.meta.id, mode.id)
-        if (ghost) {
-          showGameOver(result, { ok: false, reason: "" }, previousBest, true)
-          return
-        }
+        const previousBest =
+          isDaily || isSeedRun || !isRankedMode
+            ? undefined
+            : host.best(entry.meta.id, mode.id)
         if (!result.score.ranked) {
           showGameOver(
             result,
-            { ok: false, reason: "This run is not eligible for the leaderboard." },
+            {
+              ok: false,
+              reason: isSeedRun
+                ? "This run is not eligible for the seed leaderboard."
+                : "This run is not eligible for the leaderboard.",
+            },
             previousBest,
           )
           return
@@ -1210,12 +1491,25 @@ export function createArcade(options: ArcadeOptions): Arcade {
       },
     })
 
-    const showBoard = async (): Promise<void> => {
+    const showBoard = async (
+      seedView?: { readonly seed: number; readonly anchored: boolean },
+    ): Promise<void> => {
       if (boardPending) return
-      const activeDaily = daily
-      const fetchBoard = activeDaily && host.dailyBoard
-        ? () => host.dailyBoard!(activeDaily.challengeId)
-        : host.board ? () => host.board!(entry.meta.id, mode.id) : undefined
+      const activeDaily = seedView ? undefined : daily
+      const fetchBoard =
+        seedView && host.seedBoard
+          ? () =>
+              host.seedBoard!({
+                gameId: entry.meta.id,
+                modeId: mode.id,
+                seed: seedView.seed,
+                ...(seedView.anchored ? { anchored: true } : {}),
+              })
+          : activeDaily && host.dailyBoard
+            ? () => host.dailyBoard!(activeDaily.challengeId)
+            : host.board
+              ? () => host.board!(entry.meta.id, mode.id)
+              : undefined
       if (!fetchBoard) return
       boardPending = true
 
@@ -1272,11 +1566,14 @@ export function createArcade(options: ArcadeOptions): Arcade {
       const token = overlayEpoch
 
       try {
-        const [entries, auth] = await Promise.all([
+        const [loaded, auth] = await Promise.all([
           fetchBoard(),
           host.authState ? host.authState().catch(() => undefined) : Promise.resolve(undefined),
         ])
         if (generation !== playGeneration || token !== overlayEpoch) return
+        const entries: readonly BoardEntry[] = Array.isArray(loaded)
+          ? (loaded as readonly BoardEntry[])
+          : ((loaded as { entries?: readonly BoardEntry[] }).entries ?? [])
 
         const currentId = auth?.playerId ?? authState?.playerId
         const card = el("div", "arcade-overlay-card arcade-board")
@@ -1287,10 +1584,13 @@ export function createArcade(options: ArcadeOptions): Arcade {
 
         const heading = el("h2", "arcade-overlay-title", entry.meta.title)
         heading.id = titleId
-        const kicker = activeDaily
-          ? `LEADERBOARD · DAILY · ${activeDaily.date}`
-          : "LEADERBOARD · ALL TIME"
+        const kicker = seedView
+          ? `SEED LEADERBOARD · #${seedView.seed}`
+          : activeDaily
+            ? `LEADERBOARD · DAILY · ${activeDaily.date}`
+            : "LEADERBOARD · ALL TIME"
         card.append(el("div", "arcade-overlay-kicker", kicker), heading)
+        if (canPlaySeed) card.append(renderSeedLegend())
 
         if (entries.length === 0) {
           card.append(el("div", "arcade-overlay-detail", "No ranked runs yet. Be the first."))
@@ -1304,8 +1604,14 @@ export function createArcade(options: ArcadeOptions): Arcade {
                 entry.meta,
                 currentId,
                 "",
-                activeDaily ? formatDailyScore : formatScore,
-                host.ghost ? (ghostItem) => void startPractice(entry, ghostItem) : undefined,
+                seedView
+                  ? formatBoardScore
+                  : activeDaily
+                    ? formatDailyScore
+                    : formatScore,
+                canPlaySeed && host.ghost
+                  ? (seedItem) => void startSeedFromRow(entry, seedItem)
+                  : undefined,
               ),
             )
           })

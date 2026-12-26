@@ -1,8 +1,8 @@
 # Await Arcade for Antigravity
 
 The Antigravity host is a UI-extension sidecar. It serves the same shell, ten
-cartridges, boards, daily challenge, and ghost practice as the OpenCode panel,
-wrapped in an aux-pane page.
+cartridges, boards, daily challenge, and same-seed challenges as the OpenCode
+panel, wrapped in an aux-pane page.
 
 ## Install
 

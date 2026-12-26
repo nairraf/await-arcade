@@ -185,6 +185,12 @@ export interface RunResult<I = unknown> {
   readonly replay: Replay<I>
 }
 
+export interface TargetComparison {
+  readonly outcome: "beat" | "tied" | "behind"
+  readonly delta: number
+  readonly decidedByTiebreak: boolean
+}
+
 export interface SubmitResult {
   readonly ok: boolean
   /** The verified run's score. Daily Mineflag returns the weighted daily score here. */
@@ -198,6 +204,12 @@ export interface SubmitResult {
   readonly reason?: string
   /** Set for daily runs so hosts keep the daily best out of the all-time cache. */
   readonly challengeId?: string
+  /** Whether a seed run was ranked (eligible for its seed board). */
+  readonly ranked?: boolean
+  /** Set for same-seed runs so hosts keep seed bests out of the all-time cache. */
+  readonly seedKey?: string
+  /** How this seed run compared with its target (when a target exists). */
+  readonly targetComparison?: TargetComparison
 }
 
 /**
@@ -296,6 +308,12 @@ export interface GhostRun {
   readonly modeId: string
   readonly seed: number
   readonly anchor?: RunAnchor
+  readonly gameVersion?: string
+  readonly displayName?: string
+  readonly score?: Score
+  readonly rankKey?: string
+  /** True only when the run was created by the current game version. */
+  readonly versionMatch?: boolean
 }
 
 /** A medal earned from cumulative arcade play. */
@@ -392,6 +410,60 @@ export interface AgentAttentionEvent {
   readonly reason: AgentAttentionReason
 }
 
+export interface StartRunInput {
+  readonly gameId: string
+  readonly modeId: string
+  readonly seed?: number
+  readonly ghostId?: string
+  readonly anchored?: boolean
+}
+
+export interface StartRunResult {
+  readonly seed: number
+  readonly runId?: string
+  readonly gameVersion?: string
+  readonly seedKey?: string
+  readonly ranked?: boolean
+  readonly attemptsUsed?: number
+  readonly attemptsLeft?: number
+  readonly anchor?: RunAnchor
+  readonly expiresAt?: number
+}
+
+export interface SeedQuery {
+  readonly gameId: string
+  readonly modeId: string
+  readonly seed: number
+  readonly version?: string
+  readonly anchored?: boolean
+}
+
+export interface SeedBoard {
+  readonly gameId: string
+  readonly modeId: string
+  readonly gameVersion: string
+  readonly seed: number
+  readonly seedKey: string
+  readonly anchored: boolean
+  readonly period: string
+  readonly entries: readonly BoardEntry[]
+}
+
+export interface SeedStatus {
+  readonly gameId: string
+  readonly modeId: string
+  readonly gameVersion: string
+  readonly seed: number
+  readonly seedKey: string
+  readonly anchored: boolean
+  readonly playerId: string
+  readonly attemptsUsed?: number
+  readonly attemptsLeft?: number
+  readonly nextRunRanked?: boolean
+  readonly entry?: BoardEntry
+  readonly rank?: number
+}
+
 export interface GameHost {
   readonly name: string
   best(gameId: string, modeId: string): Score | undefined
@@ -400,10 +472,11 @@ export interface GameHost {
    * Ask the host for a run. A hosted host returns a server-issued seed and run
    * id; a local host omits this and the shell uses a local random seed.
    */
-  start?(input: { readonly gameId: string; readonly modeId: string }): Promise<{
-    readonly seed: number
-    readonly runId?: string
-  }>
+  start?(input: StartRunInput): Promise<StartRunResult>
+  /** Top plays on a same-seed board. Online hosts only. */
+  seedBoard?(input: SeedQuery): Promise<SeedBoard>
+  /** The player's seed attempt status and entry. Online hosts only. */
+  seedStatus?(input: SeedQuery): Promise<SeedStatus>
   /**
    * Refresh the personal best from the hosted board. Local hosts omit this.
    * The returned score may be worse than the local cache; callers should merge.

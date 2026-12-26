@@ -10,6 +10,11 @@ import type {
   GhostRun,
   RunResult,
   Score,
+  SeedBoard,
+  SeedQuery,
+  SeedStatus,
+  StartRunInput,
+  StartRunResult,
   SubmitResult,
 } from "@await-arcade/contract"
 import { LocalHost, normaliseBoard } from "@await-arcade/shell"
@@ -356,14 +361,24 @@ export class OpenCodeEmbedHost extends LocalHost {
     }
   }
 
-  async start(input: { gameId: string; modeId: string }): Promise<{ seed: number; runId?: string }> {
-    const result = await this.call<{ seed: number; runId?: string }>("start", {
+  async start(input: StartRunInput): Promise<StartRunResult> {
+    const result = await this.call<StartRunResult>("start", {
       gameId: input.gameId,
       modeId: input.modeId,
+      ...(input.seed !== undefined ? { seed: input.seed } : {}),
+      ...(input.ghostId !== undefined ? { ghostId: input.ghostId } : {}),
+      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
     })
     return {
       seed: result.seed,
       ...(result.runId !== undefined ? { runId: result.runId } : {}),
+      ...(result.gameVersion !== undefined ? { gameVersion: result.gameVersion } : {}),
+      ...(result.seedKey !== undefined ? { seedKey: result.seedKey } : {}),
+      ...(result.ranked !== undefined ? { ranked: result.ranked } : {}),
+      ...(result.attemptsUsed !== undefined ? { attemptsUsed: result.attemptsUsed } : {}),
+      ...(result.attemptsLeft !== undefined ? { attemptsLeft: result.attemptsLeft } : {}),
+      ...(result.anchor !== undefined ? { anchor: result.anchor } : {}),
+      ...(result.expiresAt !== undefined ? { expiresAt: result.expiresAt } : {}),
     }
   }
 
@@ -378,7 +393,7 @@ export class OpenCodeEmbedHost extends LocalHost {
       replay: run.replay,
     })
 
-    if (result.best && !result.challengeId) {
+    if (result.best && !result.challengeId && !result.seedKey) {
       this.storage.set(`best.${run.gameId}.${run.modeId}`, result.best)
     }
 
@@ -435,6 +450,34 @@ export class OpenCodeEmbedHost extends LocalHost {
 
   async ghost(ghostId: string): Promise<GhostRun> {
     return this.call<GhostRun>("ghost", { ghostId })
+  }
+
+  async seedBoard(input: SeedQuery): Promise<SeedBoard> {
+    const result = await this.call<SeedBoard>("seedBoard", {
+      gameId: input.gameId,
+      modeId: input.modeId,
+      seed: input.seed,
+      ...(input.version !== undefined ? { version: input.version } : {}),
+      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+    })
+    return { ...result, entries: normaliseBoard(result.entries) }
+  }
+
+  async seedStatus(input: SeedQuery): Promise<SeedStatus> {
+    const result = await this.call<SeedStatus>("seedStatus", {
+      gameId: input.gameId,
+      modeId: input.modeId,
+      seed: input.seed,
+      ...(input.version !== undefined ? { version: input.version } : {}),
+      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+    })
+    if (!result.entry) return result
+    const normalised = normaliseBoard([result.entry])[0]
+    if (!normalised) {
+      const { entry: _entry, ...rest } = result
+      return rest
+    }
+    return { ...result, entry: normalised }
   }
 
   async profile(): Promise<ArcadeProfile> {

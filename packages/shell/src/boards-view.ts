@@ -9,7 +9,14 @@ import { el } from "@await-arcade/framework"
 import { createSelect } from "./select"
 import { formatBoardScore, formatDailyScore, scoreLabel } from "./format"
 import { rankingHint } from "./ranking"
-import { applyRank, errorMessage, renderBoardRow, xpSummaryNote } from "./ui"
+import {
+  applyRank,
+  errorMessage,
+  parseSeedInput,
+  renderBoardRow,
+  renderSeedLegend,
+  xpSummaryNote,
+} from "./ui"
 
 export interface BoardsState {
   gameId: string
@@ -31,6 +38,7 @@ export interface ShowBoardsOptions {
   readonly onShowLauncher: () => void
   readonly onRememberMode: (entry: GameEntry, modeId: string) => void
   readonly onPlayGame: (entry: GameEntry, modeId: string, daily?: DailyChallenge) => void
+  readonly onPlaySeed: (entry: GameEntry, modeId: string, seed: number) => void
   readonly onStartPractice: (entry: GameEntry, item: BoardEntry) => void
   readonly onOpenAuth: () => void
   readonly onNavigate: (gameId?: string, modeId?: string, daily?: DailyChallenge) => void
@@ -50,6 +58,7 @@ export async function renderBoardsView(options: ShowBoardsOptions): Promise<void
     onShowLauncher,
     onRememberMode,
     onPlayGame,
+    onPlaySeed,
     onStartPractice,
     onOpenAuth,
     onNavigate,
@@ -57,6 +66,7 @@ export async function renderBoardsView(options: ShowBoardsOptions): Promise<void
 
   const loadBoard = host.board?.bind(host)
   if (!loadBoard) return
+  const canPlaySeed = Boolean(host.start && host.seedBoard && host.name !== "local")
 
   onPrepare()
   state.daily = daily
@@ -255,6 +265,33 @@ export async function renderBoardsView(options: ShowBoardsOptions): Promise<void
 
   controls.append(play, refresh)
 
+  if (!daily && canPlaySeed) {
+    const seedEntry = el("div", "arcade-seed-entry")
+    seedEntry.append(el("span", "arcade-seed-entry-label", "Seed #"))
+    const seedInput = el("input", "arcade-seed-input")
+    seedInput.type = "text"
+    seedInput.inputMode = "numeric"
+    seedInput.placeholder = "0 - 4294967295"
+    seedInput.setAttribute("aria-label", "Seed number")
+    const seedGo = el("button", "arcade-btn", "Play seed")
+    seedGo.type = "button"
+    const submitSeed = (): void => {
+      const seed = parseSeedInput(seedInput.value)
+      if (seed === undefined) {
+        host.toast("Enter a seed between 0 and 4294967295.")
+        return
+      }
+      onPlaySeed(entry, mode.id, seed)
+    }
+    seedGo.addEventListener("click", submitSeed)
+    seedInput.addEventListener("keydown", (event) => {
+      if ((event as KeyboardEvent).key === "Enter") submitSeed()
+    })
+    seedEntry.append(seedInput, seedGo)
+    controls.append(seedEntry)
+  }
+
+  const seedLegend = canPlaySeed ? renderSeedLegend() : undefined
   const scoringHintText = rankingHint(entry.meta, Boolean(daily))
   const scoringHint = scoringHintText
     ? el("div", "arcade-mode-hint", scoringHintText)
@@ -277,6 +314,7 @@ export async function renderBoardsView(options: ShowBoardsOptions): Promise<void
     controls,
     ...(modeHint ? [modeHint] : []),
     ...(scoringHint ? [scoringHint] : []),
+    ...(seedLegend ? [seedLegend] : []),
     you,
     list,
   )
@@ -383,7 +421,9 @@ export async function renderBoardsView(options: ShowBoardsOptions): Promise<void
           playerId,
           "arcade-boards-row",
           daily ? formatDailyScore : formatBoardScore,
-          host.ghost ? (ghostItem) => onStartPractice(entry, ghostItem) : undefined,
+          canPlaySeed && host.ghost
+            ? (ghostItem) => onStartPractice(entry, ghostItem)
+            : undefined,
         ),
       )
     })

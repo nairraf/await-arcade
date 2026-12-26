@@ -1,6 +1,6 @@
 import type { GameMeta } from "@await-arcade/contract"
 import { describe, expect, it } from "vitest"
-import { rankingPolicy, rankKeyFor } from "./ranking"
+import { compareRanked, rankingPolicy, rankKeyFor } from "./ranking"
 import { verifiers } from "./registry.generated"
 
 function metaFor(gameId: string): GameMeta {
@@ -68,5 +68,74 @@ describe("server rank key", () => {
     expect(rankKeyFor("lower", 100_000, 42, 5_000) < rankKeyFor("lower", 100_000, 43, 5_000)).toBe(
       true,
     )
+  })
+})
+
+describe("target comparison", () => {
+  it("compareRanked respects higher, lower, moves, and rankKey tiebreak", () => {
+    const higherMeta = metaFor("light-cycles")
+    const higher = (value: number) => ({
+      score: { value, type: "higher" as const, won: true, ranked: true },
+    })
+
+    expect(compareRanked(higherMeta, higher(120), higher(80))).toEqual({
+      outcome: "beat",
+      delta: 40,
+      decidedByTiebreak: false,
+    })
+    expect(compareRanked(higherMeta, higher(80), higher(120))).toEqual({
+      outcome: "behind",
+      delta: -40,
+      decidedByTiebreak: false,
+    })
+    expect(compareRanked(higherMeta, higher(100), higher(100))).toEqual({
+      outcome: "tied",
+      delta: 0,
+      decidedByTiebreak: false,
+    })
+
+    // Mineflag boards use the verified move count (lower is better).
+    const movesMeta = metaFor("mineflag")
+    const moves = (value: number) => ({
+      score: { value, type: "lower" as const, won: true, ranked: true },
+    })
+    expect(compareRanked(movesMeta, moves(41), moves(45))).toEqual({
+      outcome: "beat",
+      delta: 4,
+      decidedByTiebreak: false,
+    })
+    expect(compareRanked(movesMeta, moves(47), moves(45))).toEqual({
+      outcome: "behind",
+      delta: -2,
+      decidedByTiebreak: false,
+    })
+
+    // Nonogram is timed: equal score falls through to the server rank key.
+    const timedMeta = metaFor("nonogram")
+    const timed = (value: number, rankKey: string) => ({
+      score: { value, type: "higher" as const, won: true, ranked: true },
+      rankKey,
+    })
+    expect(
+      compareRanked(
+        timedMeta,
+        timed(1000, "000000|0000010000"),
+        timed(1000, "000000|0000020000"),
+      ),
+    ).toEqual({ outcome: "beat", delta: 0, decidedByTiebreak: true })
+    expect(
+      compareRanked(
+        timedMeta,
+        timed(1000, "000000|0000030000"),
+        timed(1000, "000000|0000020000"),
+      ),
+    ).toEqual({ outcome: "behind", delta: 0, decidedByTiebreak: true })
+    expect(
+      compareRanked(
+        timedMeta,
+        timed(1000, "000000|0000020000"),
+        timed(1000, "000000|0000020000"),
+      ),
+    ).toEqual({ outcome: "tied", delta: 0, decidedByTiebreak: false })
   })
 })
