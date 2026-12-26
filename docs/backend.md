@@ -307,21 +307,26 @@ Playing a known seed is a real **same-seed challenge**:
   on read) and award daily-capped XP. Unranked seed submissions write no board
   entry, no descriptor, and no XP. Target comparison uses the same ranking
   policy (primary value, then server-time rank key when timed).
-- Personal-best all-time runs always record their origin canonical seed
-  attempt in the same transaction, so the originator cannot take a ranked try
-  on a seed they already solved. When the PB is layout-compatible (for
+- Personal-best all-time runs seed their origin canonical seed attempt in the
+  same transaction only when no origin `seedAttempts` record exists yet. Any
+  existing origin attempt (`hasEntry: true` or `hasEntry: false`) is final:
+  later all-time PBs on that seed never rewrite the attempt, never upgrade a
+  `hasEntry: false` attempt, and never overwrite or create a `seedBoards`
+  entry. When the attempt is absent and the PB is layout-compatible (for
   dailyAnchor games, the replay's first input is the exact server-derived
   anchor reveal), the attempt is written with `hasEntry: true` and the origin
-  `seedBoards` entry is written too. When the first input does not match the
-  anchor (for example a neighbouring click or a harmless flag first), the
-  `seedBoards` entry is skipped as layout-incompatible, but the origin
-  `seedAttempts` record is still written with `hasEntry: false` so
-  `nextRunRanked` is false and the next seed start is unranked.
+  `seedBoards` entry is written too. When the attempt is absent and the first
+  input does not match the anchor (for example a neighbouring click or a
+  harmless flag first), the `seedBoards` entry is skipped as
+  layout-incompatible, but the origin `seedAttempts` record is still written
+  with `hasEntry: false` so `nextRunRanked` is false and the next seed start is
+  unranked.
   **Accepted residual:** random all-time runs that are abandoned or do not set
   an all-time PB do not record a ranked try on that random seed; this follows
   the PB-only origin-seeding model and is accepted because random seeds are not
-  publicly advertised. All-time PB rows are covered: they always record the
-  origin attempt (with or without a seed-board entry).
+  publicly advertised. All-time PB rows are covered when they are the first
+  origin record for that seed (with or without a seed-board entry); existing
+  origin attempts stay final.
 - Superseded all-time descriptors are retained until account deletion so
   seed-board references never dangle. Renames page through seed attempts,
   boards, and descriptors with bounded read concurrency; account deletion
