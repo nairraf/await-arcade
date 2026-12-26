@@ -42,12 +42,41 @@ export function createArcadeClient(options) {
     return body
   }
 
-  async function start(gameId, modeId) {
+  function seedQuery(options = {}) {
+    const params = new URLSearchParams()
+    if (options.version !== undefined) params.set("version", options.version)
+    if (options.anchored === true) params.set("anchored", "1")
+    const suffix = params.toString()
+    return suffix ? `?${suffix}` : ""
+  }
+
+  function copyStartResult(body) {
+    return {
+      seed: body.seed,
+      ...(body.runId !== undefined ? { runId: body.runId } : {}),
+      ...(body.gameVersion !== undefined ? { gameVersion: body.gameVersion } : {}),
+      ...(body.seedKey !== undefined ? { seedKey: body.seedKey } : {}),
+      ...(body.ranked !== undefined ? { ranked: body.ranked } : {}),
+      ...(body.attemptsUsed !== undefined ? { attemptsUsed: body.attemptsUsed } : {}),
+      ...(body.attemptsLeft !== undefined ? { attemptsLeft: body.attemptsLeft } : {}),
+      ...(body.anchor !== undefined ? { anchor: body.anchor } : {}),
+      ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
+    }
+  }
+
+  async function start(gameId, modeId, options = {}) {
     const body = await request("/v1/runs", {
       method: "POST",
-      body: JSON.stringify({ gameId, modeId, playerId }),
+      body: JSON.stringify({
+        gameId,
+        modeId,
+        playerId,
+        ...(options.seed !== undefined ? { seed: options.seed } : {}),
+        ...(options.ghostId !== undefined ? { ghostId: options.ghostId } : {}),
+        ...(options.anchored !== undefined ? { anchored: options.anchored } : {}),
+      }),
     })
-    return { runId: body.runId, seed: body.seed, expiresAt: body.expiresAt }
+    return copyStartResult(body)
   }
 
   async function submit(runId, replay) {
@@ -96,6 +125,19 @@ export function createArcadeClient(options) {
 
   async function ghost(ghostId) {
     return request(`/v1/runs/${encodeURIComponent(ghostId)}/ghost`)
+  }
+
+  async function seedBoard(gameId, modeId, seed, options = {}) {
+    return request(
+      `/v1/boards/${encodeURIComponent(gameId)}/${encodeURIComponent(modeId)}/seeds/${encodeURIComponent(String(seed))}${seedQuery(options)}`,
+    )
+  }
+
+  async function seedStatus(gameId, modeId, seed, options = {}) {
+    const who = getToken() ? "me" : encodeURIComponent(playerId)
+    return request(
+      `/v1/boards/${encodeURIComponent(gameId)}/${encodeURIComponent(modeId)}/seeds/${encodeURIComponent(String(seed))}/player/${who}${seedQuery(options)}`,
+    )
   }
 
   async function profile() {
@@ -165,6 +207,8 @@ export function createArcadeClient(options) {
     dailyStart,
     dailyBoard,
     ghost,
+    seedBoard,
+    seedStatus,
     profile,
     authStart,
     authPoll,

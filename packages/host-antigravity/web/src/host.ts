@@ -11,6 +11,11 @@ import type {
   GhostRun,
   RunResult,
   Score,
+  SeedBoard,
+  SeedQuery,
+  SeedStatus,
+  StartRunInput,
+  StartRunResult,
   SubmitResult,
 } from "@await-arcade/contract"
 
@@ -99,8 +104,14 @@ export class SidecarHost extends LocalHost {
     })()
   }
 
-  async start(input: { gameId: string; modeId: string }): Promise<{ seed: number; runId?: string }> {
-    return this.call<{ seed: number; runId?: string }>("/api/start", input)
+  async start(input: StartRunInput): Promise<StartRunResult> {
+    return this.call<StartRunResult>("/api/start", {
+      gameId: input.gameId,
+      modeId: input.modeId,
+      ...(input.seed !== undefined ? { seed: input.seed } : {}),
+      ...(input.ghostId !== undefined ? { ghostId: input.ghostId } : {}),
+      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+    })
   }
 
   override async submit(run: RunResult): Promise<SubmitResult> {
@@ -114,7 +125,7 @@ export class SidecarHost extends LocalHost {
       replay: run.replay,
     })
 
-    if (result.best && !result.challengeId) {
+    if (result.best && !result.challengeId && !result.seedKey) {
       this.storage.set(`best.${run.gameId}.${run.modeId}`, result.best)
     }
     return result
@@ -172,6 +183,27 @@ export class SidecarHost extends LocalHost {
 
   async ghost(ghostId: string): Promise<GhostRun> {
     return this.call<GhostRun>("/api/ghost", { ghostId })
+  }
+
+  async seedBoard(input: SeedQuery): Promise<SeedBoard> {
+    const result = await this.call<SeedBoard>("/api/seed-board", {
+      gameId: input.gameId,
+      modeId: input.modeId,
+      seed: input.seed,
+      ...(input.version !== undefined ? { version: input.version } : {}),
+      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+    })
+    return { ...result, entries: normaliseBoard(result.entries) }
+  }
+
+  async seedStatus(input: SeedQuery): Promise<SeedStatus> {
+    return this.call<SeedStatus>("/api/seed-status", {
+      gameId: input.gameId,
+      modeId: input.modeId,
+      seed: input.seed,
+      ...(input.version !== undefined ? { version: input.version } : {}),
+      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+    })
   }
 
   async profile(): Promise<ArcadeProfile> {

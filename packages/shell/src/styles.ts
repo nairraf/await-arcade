@@ -1540,6 +1540,105 @@ export const styles = `
   text-align: center;
 }
 
+.arcade-seed-legend {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--game-accent, #22d3ee) 35%, var(--arcade-line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--arcade-panel) 90%, transparent);
+  color: var(--arcade-fg);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.arcade-seed-entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arcade-seed-entry-label {
+  color: var(--arcade-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.arcade-seed-input {
+  width: 130px;
+  padding: 8px 10px;
+  border: 1px solid var(--arcade-line);
+  border-radius: 6px;
+  background: var(--arcade-panel-2);
+  color: var(--arcade-fg);
+  font: inherit;
+}
+
+.arcade-seed-pre-start {
+  --game-accent: var(--game-accent-dark, #22d3ee);
+  --game-accent-2: var(--game-accent-2-dark, #f472b6);
+  display: flex;
+  justify-content: center;
+}
+
+.arcade-seed-card {
+  width: min(520px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--game-accent) 44%, var(--arcade-line));
+  border-top: 3px solid var(--game-accent);
+  border-radius: 12px;
+  background: linear-gradient(160deg, var(--arcade-panel), var(--arcade-panel-2));
+  box-shadow: 0 26px 80px var(--arcade-shadow);
+}
+
+.arcade-seed-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.arcade-seed-number {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--arcade-fg);
+}
+
+.arcade-seed-badge {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--game-accent) 50%, var(--arcade-line));
+  border-radius: 999px;
+  color: var(--game-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.arcade-seed-warning {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--arcade-warn, #fbbf24) 45%, var(--arcade-line));
+  border-radius: 8px;
+  color: var(--arcade-fg);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.arcade-seed-notice,
+.arcade-seed-target {
+  color: var(--arcade-muted);
+  font-size: 12px;
+}
+
+.arcade-seed-actions,
+.arcade-overlay-actions.arcade-seed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 @media (max-width: 640px) {
   .arcade-main {
     padding: 12px;

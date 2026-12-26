@@ -15,6 +15,9 @@ export const Api = define({
         properties: {
           gameId: { type: "string" },
           modeId: { type: "string" },
+          seed: { type: "number" },
+          ghostId: { type: "string" },
+          anchored: { type: "boolean" },
         },
         required: ["gameId", "modeId"],
         additionalProperties: false,
@@ -102,6 +105,36 @@ export const Api = define({
           ghostId: { type: "string" },
         },
         required: ["ghostId"],
+        additionalProperties: false,
+      },
+      output: { type: "object", additionalProperties: true },
+    },
+    seedBoard: {
+      input: {
+        type: "object",
+        properties: {
+          gameId: { type: "string" },
+          modeId: { type: "string" },
+          seed: { type: "number" },
+          version: { type: "string" },
+          anchored: { type: "boolean" },
+        },
+        required: ["gameId", "modeId", "seed"],
+        additionalProperties: false,
+      },
+      output: { type: "object", additionalProperties: true },
+    },
+    seedStatus: {
+      input: {
+        type: "object",
+        properties: {
+          gameId: { type: "string" },
+          modeId: { type: "string" },
+          seed: { type: "number" },
+          version: { type: "string" },
+          anchored: { type: "boolean" },
+        },
+        required: ["gameId", "modeId", "seed"],
         additionalProperties: false,
       },
       output: { type: "object", additionalProperties: true },

@@ -3,7 +3,7 @@
 The OpenCode host is a **Psychoscript GUI plugin** for OpenCode Desktop 2.6.4+:
 a pinned **Await Arcade** side-panel tab, a command, and a titlebar pill. It
 embeds the same framework-free shell, cartridges, shared boards, daily
-challenge, and ghost practice as the Antigravity sidecar.
+challenge, and same-seed challenges as the Antigravity sidecar.
 
 ## Install
 
@@ -132,7 +132,8 @@ build.
 - GitHub Device Flow sign-in, per-host session, account panel, and deletion
   (external links and clipboard copy are bridged to the host's system browser
   and clipboard).
-- Shared boards, daily challenge, XP/medals/rank, and ghost practice.
+- Shared boards, daily challenge, same-seed challenge & seed boards,
+  XP/medals/rank.
 - Auto-pause on agent replies and permission/question prompts.
 
 ## Uninstall

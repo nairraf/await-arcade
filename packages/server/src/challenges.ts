@@ -64,7 +64,7 @@ function seedFor(config: DailyConfig, gameId: string, date: string): number {
   return digest.readUInt32LE(0)
 }
 
-function anchorFor(entry: VerifierEntry, mode: Mode, seed: number): RunAnchor | undefined {
+export function anchorFor(entry: VerifierEntry, mode: Mode, seed: number): RunAnchor | undefined {
   if (entry.meta.dailyAnchor !== "centerReveal") return undefined
 
   // Reuse the core's own preset so the anchor follows the board dimensions.
@@ -75,6 +75,17 @@ function anchorFor(entry: VerifierEntry, mode: Mode, seed: number): RunAnchor | 
     x: Math.floor(state.width / 2),
     y: Math.floor(state.height / 2),
   }
+}
+
+/** Canonical same-seed board key, disjoint from `:all` and `:daily:YYYY-MM-DD`. */
+export function seedKeyFor(
+  gameId: string,
+  modeId: string,
+  gameVersion: string,
+  seed: number,
+  anchored = false,
+): string {
+  return `${gameId}:${modeId}:${gameVersion}:seed:${seed}${anchored ? ":anchor" : ""}`
 }
 
 /** Build one challenge from an explicit game, mode, and date. */

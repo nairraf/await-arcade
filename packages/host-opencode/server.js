@@ -53,7 +53,13 @@ export default {
     })
 
     await ctx.rpc.register(Api, {
-      start: output((input) => session.start(input.gameId, input.modeId)),
+      start: output((input) =>
+        session.start(input.gameId, input.modeId, {
+          ...(input.seed !== undefined ? { seed: input.seed } : {}),
+          ...(input.ghostId !== undefined ? { ghostId: input.ghostId } : {}),
+          ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+        }),
+      ),
       submit: output((input) => session.submit(input.runId, input.replay)),
       best: output((input) => session.best(input.gameId, input.modeId)),
       board: output((input) => session.board(input.gameId, input.modeId)),
@@ -71,6 +77,18 @@ export default {
       }),
       dailyBoard: output((input) => session.dailyBoard(input.challengeId)),
       ghost: output((input) => session.ghost(input.ghostId)),
+      seedBoard: output((input) =>
+        session.seedBoard(input.gameId, input.modeId, input.seed, {
+          ...(input.version !== undefined ? { version: input.version } : {}),
+          ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+        }),
+      ),
+      seedStatus: output((input) =>
+        session.seedStatus(input.gameId, input.modeId, input.seed, {
+          ...(input.version !== undefined ? { version: input.version } : {}),
+          ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
+        }),
+      ),
       profile: output(() => session.profile()),
       status: output(() => session.status()),
       authStatus: output(() => session.status()),

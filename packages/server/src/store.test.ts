@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { MemoryStore, type BoardEntry } from "./store"
+import { MemoryStore, type BoardEntry, type SeedAttemptRecord } from "./store"
 
 function entry(playerId: string, value: number, type: "higher" | "lower" = "higher"): BoardEntry {
   return {
@@ -122,5 +122,118 @@ describe("MemoryStore.rank", () => {
     })
     await store.deletePlayerData("ghost-player", "github:1")
     expect(await store.getGhost("run-2")).toBeUndefined()
+  })
+})
+
+function seedAttempt(
+  seedKey: string,
+  playerId: string,
+  hasEntry: boolean,
+): SeedAttemptRecord {
+  return {
+    seedKey,
+    gameId: "mineflag",
+    modeId: "beginner",
+    gameVersion: "1.2.0",
+    seed: 42,
+    playerId,
+    attempts: 1,
+    hasEntry,
+    firstStartedAt: 100,
+    updatedAt: 100,
+  }
+}
+
+describe("MemoryStore.transaction", () => {
+  it("serializes concurrent callers and recovers after a thrown error", async () => {
+    const store = new MemoryStore()
+    const outcomes = await Promise.all(
+      [0, 1].map(() =>
+        store.transaction(async (tx) => {
+          const existing = await tx.getSeedAttempt("seed-key", "player-1")
+          await Promise.resolve()
+          if (existing) return "later"
+          await tx.putSeedAttempt(seedAttempt("seed-key", "player-1", false))
+          return "first"
+        }),
+      ),
+    )
+    expect([...outcomes].sort()).toEqual(["first", "later"])
+
+    await expect(
+      store.transaction(async () => {
+        throw new Error("boom")
+      }),
+    ).rejects.toThrow("boom")
+
+    await expect(
+      store.transaction(async (tx) => {
+        const existing = await tx.getSeedAttempt("seed-key", "player-1")
+        return existing?.attempts ?? 0
+      }),
+    ).resolves.toBe(1)
+  })
+})
+
+describe("MemoryStore seed data", () => {
+  it("syncs displayName to seedBoards (hasEntry only) and ghosts, and deletes seed data on deletePlayerData", async () => {
+    const store = new MemoryStore()
+    const now = 1_000
+    await store.ensurePlayer("github:42", {
+      playerId: "seed-player",
+      providerId: "github:42",
+      displayName: "Old Name",
+      createdAt: now,
+      updatedAt: now,
+    })
+
+    await store.transaction(async (tx) => {
+      await tx.putSeedAttempt(seedAttempt("seed-with-entry", "seed-player", true))
+      await tx.putSeedEntry("seed-with-entry", {
+        ...entry("seed-player", 12, "lower"),
+        displayName: "Old Name",
+        ghostId: "ghost-seed",
+      })
+      await tx.putSeedAttempt(seedAttempt("seed-abandoned", "seed-player", false))
+      await tx.putSeedEntry("seed-abandoned", {
+        ...entry("seed-player", 99, "lower"),
+        displayName: "Old Name",
+      })
+      await tx.putGhost({
+        ghostId: "ghost-seed",
+        playerId: "seed-player",
+        gameId: "mineflag",
+        modeId: "beginner",
+        seed: 42,
+        displayName: "Old Name",
+        createdAt: now,
+      })
+    })
+    // Put the abandoned attempt's entry directly through the transaction after
+    // the attempt so the test proves the hasEntry filter, not an absent row.
+    await store.transaction(async (tx) => {
+      await tx.putSeedEntry("seed-abandoned", {
+        ...entry("seed-player", 99, "lower"),
+        displayName: "Old Name",
+      })
+    })
+
+    const renamed = await store.updatePlayerName("seed-player", "New Name")
+    expect(renamed).toBeDefined()
+
+    expect((await store.getSeedEntry("seed-with-entry", "seed-player"))?.displayName).toBe(
+      "New Name",
+    )
+    expect((await store.getSeedEntry("seed-abandoned", "seed-player"))?.displayName).toBe(
+      "Old Name",
+    )
+    expect((await store.getGhost("ghost-seed"))?.displayName).toBe("New Name")
+
+    await store.deletePlayerData("seed-player", "github:42")
+    expect(await store.getSeedAttempt("seed-with-entry", "seed-player")).toBeUndefined()
+    expect(await store.getSeedAttempt("seed-abandoned", "seed-player")).toBeUndefined()
+    expect(await store.getSeedEntry("seed-with-entry", "seed-player")).toBeUndefined()
+    expect(await store.getSeedEntry("seed-abandoned", "seed-player")).toBeUndefined()
+    expect(await store.getGhost("ghost-seed")).toBeUndefined()
   })
 })

@@ -16,6 +16,8 @@ export const ALLOWED_RPC_METHODS = [
   "dailyStart",
   "dailyBoard",
   "ghost",
+  "seedBoard",
+  "seedStatus",
   "profile",
   "authStatus",
   "authStart",

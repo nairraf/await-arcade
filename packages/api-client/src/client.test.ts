@@ -58,4 +58,61 @@ describe("api client", () => {
     expect(Array.isArray(board.entries)).toBe(true)
     expect(board.challengeId).toBe(today.challengeId)
   })
+
+  it("forwards full StartRunResult and queries seed board/status", async () => {
+    const client = createArcadeClient({ baseUrl, playerId: "api-seed" })
+    const entry = verifiers["light-cycles"]!
+    const seed = 4242
+
+    const started = await client.start("light-cycles", "solo", { seed })
+    expect(started).toMatchObject({
+      seed,
+      gameVersion: entry.meta.version,
+      seedKey: `light-cycles:solo:${entry.meta.version}:seed:${seed}`,
+      ranked: true,
+      attemptsUsed: 1,
+      attemptsLeft: 0,
+    })
+    expect(started.runId).toBeTruthy()
+    expect(started.expiresAt).toBeTypeOf("number")
+
+    const result = playRealtime(entry.core, entry.meta, {
+      seed: started.seed,
+      mode: entry.meta.modes[0]!,
+      ticks: 4000,
+      inputs: [],
+    })
+    expect((await client.submit(started.runId!, result.replay)).ok).toBe(true)
+
+    const board = await client.seedBoard("light-cycles", "solo", seed)
+    expect(board).toMatchObject({
+      gameId: "light-cycles",
+      modeId: "solo",
+      gameVersion: entry.meta.version,
+      seed,
+      seedKey: `light-cycles:solo:${entry.meta.version}:seed:${seed}`,
+      anchored: false,
+      period: "seed",
+    })
+    expect(board.entries).toHaveLength(1)
+    expect(board.entries[0]).toMatchObject({ playerId: "api-seed", xpLevel: 1 })
+    expect(board.entries[0]?.xpRank).toBeGreaterThan(0)
+
+    const status = await client.seedStatus("light-cycles", "solo", seed)
+    expect(status).toMatchObject({
+      gameId: "light-cycles",
+      modeId: "solo",
+      seed,
+      playerId: "api-seed",
+      attemptsUsed: 1,
+      attemptsLeft: 0,
+      nextRunRanked: false,
+    })
+    expect(status.entry?.playerId).toBe("api-seed")
+    expect(status.rank).toBe(1)
+
+    const second = await client.start("light-cycles", "solo", { seed })
+    expect(second.ranked).toBe(false)
+    expect(second.seedKey).toBe(started.seedKey)
+  })
 })

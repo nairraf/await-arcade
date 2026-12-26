@@ -12,14 +12,18 @@ import {
 } from "./format"
 import { normaliseBoard } from "./host"
 import {
+  SEED_LEGEND,
   autoPauseLabel,
   countdownLabel,
   errorMessage,
   modeGroups,
   modeInGroup,
   nextTheme,
+  parseSeedInput,
   pauseOverlayCopy,
   safeVerificationUri,
+  seedWarning,
+  targetComparisonLabel,
   themeLabel,
   xpSummaryNote,
   xpSummaryText,
@@ -156,6 +160,47 @@ describe("shell ui helpers", () => {
     expect(xpSummaryText(4, 2)).toBe("LVL 4 · R2")
     expect(xpSummaryNote()).toBe("")
     expect(xpSummaryNote(4, 2)).toBe(" · LVL 4 · R2")
+  })
+
+  it("parses seed entry and formats same-seed copy", () => {
+    expect(parseSeedInput("0")).toBe(0)
+    expect(parseSeedInput("#42")).toBe(42)
+    expect(parseSeedInput("  #4294967295 ")).toBe(4294967295)
+    expect(parseSeedInput("01")).toBeUndefined()
+    expect(parseSeedInput("4294967296")).toBeUndefined()
+    expect(parseSeedInput("-1")).toBeUndefined()
+    expect(parseSeedInput("1.5")).toBeUndefined()
+    expect(parseSeedInput("abc")).toBeUndefined()
+    expect(parseSeedInput("")).toBeUndefined()
+
+    expect(SEED_LEGEND).toContain("Play seed:")
+    expect(SEED_LEGEND).toContain("1 ranked try")
+    expect(SEED_LEGEND).toContain("Unranked")
+    expect(SEED_LEGEND.toLowerCase()).not.toContain("ghost")
+    expect(SEED_LEGEND.toLowerCase()).not.toContain("replay")
+
+    expect(seedWarning(true)).toBe(
+      "Warning: starting consumes your 1 ranked try on this seed (even if you leave or restart). Later runs on this seed are unranked.",
+    )
+    expect(seedWarning(false)).toBe(
+      "You already used your ranked try on this seed. This run is unranked — no seed leaderboard entry or XP.",
+    )
+
+    expect(
+      targetComparisonLabel({ outcome: "beat", delta: 5, decidedByTiebreak: false }, "Rival"),
+    ).toBe("Beat Rival's run")
+    expect(
+      targetComparisonLabel({ outcome: "tied", delta: 0, decidedByTiebreak: false }, "Rival"),
+    ).toBe("Tied Rival's run")
+    expect(
+      targetComparisonLabel({ outcome: "behind", delta: -3, decidedByTiebreak: false }, "Rival"),
+    ).toBe("Behind Rival's run")
+    expect(
+      targetComparisonLabel({ outcome: "behind", delta: 0, decidedByTiebreak: true }, "Rival"),
+    ).toContain("server time")
+    expect(
+      targetComparisonLabel({ outcome: "beat", delta: 1, decidedByTiebreak: false }),
+    ).toBe("Beat that player's run")
   })
 })
 

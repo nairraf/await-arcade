@@ -44,10 +44,12 @@ own least-privilege service account.
 | `challenges/{challengeId}` | derived from the date | not stored; the schedule and HMAC seed reproduce it |
 | `challengeAttempts/{challengeId}__{playerId}` | composite | attempts used and update time |
 | `games/{gameId}` | gameId | catalog, modes, score type, version |
-| `runs/{runId}` | runId | issued seed/anchor, challenge, attempt, replay, verification, TTL |
-| `ghosts/{ghostId}` | runId | seed/mode/anchor for unranked practice; deleted with the player |
+| `runs/{runId}` | runId | issued seed/anchor, gameVersion, seedKey, ranked flag, target snapshot, challenge, attempt, verification, TTL |
+| `ghosts/{ghostId}` | runId | target/previous-run descriptor (seed/mode/anchor, gameVersion, display name, score, rank key); retained until the player is deleted |
+| `seedAttempts/{seedKey}__{playerId}` | composite | same-seed ranked try usage (`attempts`, `hasEntry`, first-started/updated timestamps) |
+| `seedBoards/{seedKey}/entries/{playerId}` | seedKey | public per-seed leaderboard entry (top plays) |
 | `xpDaily/{playerId}__{gameId}__{day}` | composite | best arcade XP per game per UTC day |
-| `boards/{boardId}/entries/{playerId}` | boardId | public leaderboard entry |
+| `boards/{boardId}/entries/{playerId}` | boardId | all-time and daily public leaderboard entry |
 | `players/{playerId}/bests/{boardId}` | boardId | personal best |
 | `seasons/{seasonId}` | seasonId | optional season metadata |
 
@@ -56,9 +58,17 @@ Board ids:
 ```
 mineflag:expert:all
 mineflag:expert:daily:2026-11-07
+mineflag:expert:1.2.0:seed:123456789
+mineflag:beginner:1.2.0:seed:123456789:anchor
 await-arcade:xp:all
 await-arcade:xp:season:2026-11
 ```
+
+Same-seed keys are `${gameId}:${modeId}:${gameVersion}:seed:${seed}` (plus
+`:anchor` for server-anchored seeds). They are disjoint from `:all` and daily
+board ids, and live in their own `seedBoards` and `seedAttempts` collections.
+A game-version bump yields a fresh key and board; older boards stay readable
+with `?version=<semver>`.
 
 ## API
 
@@ -71,20 +81,29 @@ GET  /v1/games                    catalog
 GET  /v1/challenges/today         featured daily descriptor + attempts left
 POST /v1/challenges/:id/runs      issue a run token (consumes an attempt)
 GET  /v1/challenges/:id/board     daily board
-GET  /v1/runs/:id/ghost           seed/mode/anchor for unranked ghost practice
-POST /v1/runs                     { gameId, modeId } -> { runId, seed, expiresAt }
-POST /v1/runs/:id/submit          { replay } -> { score, best?, rank?, xp?, challengeId? }
+GET  /v1/runs/:id/ghost           target/previous-run descriptor (allowlist; versionMatch)
+POST /v1/runs                     { gameId, modeId, playerId?, seed?, ghostId?, anchored? }
+                                  -> { runId, gameId, modeId, gameVersion, seed, seedKey?, playerId, expiresAt, ranked?, attemptsUsed?, attemptsLeft?, anchor? }
+POST /v1/runs/:id/submit          { replay } -> { ok, score, best?, rank?, xp?, challengeId?, ranked?, seedKey?, targetComparison? }
 GET  /v1/boards/:gameId/:modeId         -> { entries, period }
 GET  /v1/boards/:gameId/:modeId/player/:playerId -> { entry? (includes xpLevel, xpRank), rank? }
+GET  /v1/boards/:gameId/:modeId/seeds/:seed                 (?version=<semver>&anchored=1)
+                                  -> { gameId, modeId, gameVersion, seed, seedKey, anchored, period: "seed", entries }
+GET  /v1/boards/:gameId/:modeId/seeds/:seed/player/:playerId (?version=<semver>&anchored=1)
+                                  -> owner: { ..., attemptsUsed, attemptsLeft, nextRunRanked, entry?, rank? }
+                                  -> third party: { ..., playerId, entry?, rank? }
 GET  /v1/me                       identity
 GET  /v1/me/profile               arcade XP, level, medals, arcade rank
 PATCH /v1/me                      display name
 DELETE /v1/me                     delete the player and all player-linked data
 ```
 
-Board GETs send `Cache-Control: public, max-age=30, s-maxage=30`; the
-player-best GET sends `private, max-age=15`, except `/player/me`, which is
-`no-store`. Everything else is `no-store`.
+Board GETs (all-time, daily, and per-seed) send
+`Cache-Control: public, max-age=30, s-maxage=30`; the player-best and
+third-party seed-status GETs send `private, max-age=15`, while `/player/me`
+and owner seed-status GETs are `no-store`. Everything else is `no-store`.
+Seed-status reads are rate-limited (default 60/min per IP). Seed starts are
+rate-limited per player (default 30 per 10 min).
 Board entries include `xpLevel` and `xpRank`: the player's arcade XP level and
 global competition rank by total XP, enriched on read from a projection of the
 `players` collection. Rows show `LVL n · Rn`; players with no XP have no
@@ -95,6 +114,10 @@ On submit, one Firestore transaction: check the run is issued and owned, verify
 the replay, retain the best XP for that game and UTC day, compare against the
 personal best, update if better, and delete the run. Idempotent on `runId`; a
 lost response retried after success returns 404 instead of double-awarding.
+Stale runs fail with `409` before verification when the game version changed
+since issue. Unranked same-seed runs delete the run without writing a board,
+descriptor, or XP. Ranked same-seed runs write only `seedBoards` and `ghosts`,
+never the all-time or daily boards.
 
 ## Identity
 
@@ -170,8 +193,8 @@ file `0600`, atomic writes. Each file holds `playerId`, `displayName`,
 - the `providers/github:{numericId}` mapping,
 - every `sessions` entry and `accessTokens` entry for the player (all hosts),
 - pending `runs` for the player,
-- the player's `ghosts` and `xpDaily` records,
-- every board entry for the player.
+- the player's `ghosts`, `seedAttempts`, and `xpDaily` records,
+- every all-time, daily, and seed board entry for the player.
 
 Board parent documents are written on submit, so deletion can enumerate every
 board without a collection-group index. Deletion uses Firestore's `BulkWriter`,
@@ -241,25 +264,47 @@ them, including from the daily anchor.
   cannot beat a completed time.
 - **Separate board:** `game:mode:daily:YYYY-MM-DD`. All-time boards keep using a
   fresh random seed per run.
-- **Practice is possible once the seed is known.** Three attempts limit ranked
-  submissions, not local practice; for a casual arcade this is acceptable. If it
-  ever becomes a problem, per-player seeds are the alternative, but they remove
-  the shared daily board.
+- **Unranked play is possible once the seed is known.** Three attempts limit
+  ranked submissions, not unranked play; for a casual arcade this is acceptable.
+  If it ever becomes a problem, per-player seeds are the alternative, but they
+  remove the shared daily board.
 
-## Ghost practice
+## Same-seed challenge & seed boards
 
-A verified high-score run can be replayed as **unranked practice**:
+Playing a known seed is a real **same-seed challenge**:
 
-- The board row exposes a **Practice** action that calls
-  `GET /v1/runs/:id/ghost`, which returns the run's seed, mode, and anchor. It
-  never returns the input log, tokens, or account data.
-- The client starts a practice run with the same seed/anchor. It is clearly
-  labeled **Practice**, writes no board entry, consumes no daily attempt, and
-  needs no submission.
-- A ghost record is written when a run becomes a personal best and is removed
-  with the player's account.
-- Mineflag first (same board); Neon Cycles can add a ghost trail later;
-  Missile Command's wave plan becomes the ghost when that cartridge lands.
+- `POST /v1/runs` accepts an optional uint32 `seed` bound to
+  `gameId + modeId + gameVersion + seed`. The first start by a player on that
+  canonical key consumes one ranked try atomically in a transaction and issues
+  a ranked run; every later start on that key is unranked. Unranked play before
+  the ranked try is impossible server-side; client `ranked`/`practice` flags are
+  ignored.
+- Server-anchored seeds (`anchored: true` for games declaring `meta.dailyAnchor`)
+  derive the anchor on the server and append `:anchor` to the key, so anchored
+  and manual seeds never share a board. Every run with an anchor enforces it as
+  the first submitted input (`422`).
+- Optional `ghostId` refers to a previous verified run. The server validates
+  game/mode/seed, rejects an explicit older-version run with `409`, snapshots
+  the target on the run for comparison, and never trusts client coordinates.
+  The descriptor route `GET /v1/runs/:id/ghost` exposes only an allowlist
+  (identity, seed/mode/anchor, version, display name, score/rank key,
+  `versionMatch`) — never input logs, tokens, or account data.
+- The board row exposes **Play seed**; the leaderboard hub also accepts a manual
+  `Seed #`. Both open a pre-start card (with a visible legend and warning copy)
+  before any run is issued. Starting consumes the ranked try even if the run is
+  abandoned. The card shows `1 ranked try` or `Unranked`, target summary, top
+  plays, and `Copy seed`.
+- Ranked seed submissions write only the per-seed board
+  `seedBoards/{seedKey}/entries/{playerId}` (top 50, ranking policy, XP-enriched
+  on read) and award daily-capped XP. Unranked seed submissions write no board
+  entry, no descriptor, and no XP. Target comparison uses the same ranking
+  policy (primary value, then server-time rank key when timed).
+- Personal-best all-time runs seed their origin seed board and attempt record
+  (`hasEntry: true`) in the same transaction, so the originator cannot take a
+  second ranked try on that seed. Superseded all-time descriptors are retained
+  until account deletion so seed-board references never dangle.
+- Daily challenges keep their separate three-attempt model; seed attempts and
+  seed boards never interact with daily attempts or the daily board.
 
 ## Arcade XP, medals, and rank
 
@@ -274,7 +319,7 @@ A verified high-score run can be replayed as **unranked practice**:
   Legend 6,000, Arcade Immortal 10,000.
 - Medals are derived from the retained records: First Credit, Spark (100),
   Silver (500), Gold (1,500), House Legend (3,000), Daily Devotee (seven UTC
-  days), and Polymath (all cartridges). Ghost practice never awards XP.
+  days), and Polymath (all cartridges). Unranked same-seed runs never award XP.
 
 ## Cost
 
@@ -351,12 +396,13 @@ from that file.
 
 - `packages/server/src/server.test.ts` starts a real local HTTP server over the
   in-memory store and fetches `/v1/runs`, `/v1/runs/:id/submit`, boards, daily
-  challenges, auth, CORS, and rate-limit paths. It covers replay verification,
-  score/rank derivation, malformed or oversized replays, wrong game/mode/seed,
-  expiry, daily anchors, and unranked losses.
+  challenges, seed boards/status, auth, CORS, and rate-limit paths. It covers
+  replay verification, score/rank derivation, malformed or oversized replays,
+  wrong game/mode/seed, expiry, daily anchors, same-seed ranked/unranked
+  issuance, version bumps, target comparison, and unranked losses.
 - `packages/api-client/src/client.test.ts` drives the generated client against
-  an in-process server; `session.test.ts` covers the offline submit queue and
-  retry/no-double-submit behavior.
+  an in-process server; `session.test.ts` covers the offline submit queue,
+  structured 409/422 failures, and retry/no-double-submit behavior.
 - The cartridge QA policies and registry smoke live in `npm run qa`; the
   server HTTP tests stay in `npm run check`.
 - Not yet automated here: a FirestoreStore conformance run against the emulator,
@@ -369,8 +415,8 @@ from that file.
   Prod runs revision `await-arcade-api-00004-g64` since the beta-3 release
   (2026-12-21), keeping the `await-arcade-daily-secret:latest` Secret Manager
   reference. Ranked submission, replay verification, boards, GitHub Device
-  Flow, daily challenge, XP/medals/rank, ghost practice, and account deletion
-  are implemented and covered by the local HTTP tests below.
+  Flow, daily challenge, XP/medals/rank, same-seed challenge & seed boards, and
+  account deletion are implemented and covered by the local HTTP tests below.
 - Beta-3 is released: `beta-3` tag/GitHub release, site deploy, both-host
   signed-in prod smoke + daily smoke, and npm `await-arcade-opencode@0.3.0`
   are complete; #17 and the beta-3 milestone are closed.

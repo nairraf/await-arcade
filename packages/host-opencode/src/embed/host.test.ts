@@ -337,6 +337,128 @@ describe("OpenCodeEmbedHost", () => {
     await expect(ok).resolves.toEqual(daily)
   })
 
+  it("forwards seed start inputs, all StartRunResult fields, and seed board/status RPCs", async () => {
+    installBridge()
+    host = new OpenCodeEmbedHost()
+
+    const pendingStart = host.start({
+      gameId: "game",
+      modeId: "solo",
+      seed: 55,
+      ghostId: "abcdefabcdefabcdefabcdef",
+      anchored: true,
+    })
+    const startRequest = lastRpc()
+    expect(startRequest).toMatchObject({
+      method: "start",
+      input: {
+        gameId: "game",
+        modeId: "solo",
+        seed: 55,
+        ghostId: "abcdefabcdefabcdefabcdef",
+        anchored: true,
+      },
+    })
+    const startResult = {
+      seed: 55,
+      runId: "run-55",
+      gameVersion: "1.0.0",
+      seedKey: "game:solo:1.0.0:seed:55:anchor",
+      ranked: false,
+      attemptsUsed: 1,
+      attemptsLeft: 0,
+      anchor: { type: "reveal", x: 1, y: 2 },
+      expiresAt: 12345,
+    }
+    respondRpc(startRequest.id, startResult)
+    await expect(pendingStart).resolves.toEqual(startResult)
+
+    const pendingBoard = host.seedBoard({
+      gameId: "game",
+      modeId: "solo",
+      seed: 55,
+      version: "1.0.0",
+      anchored: true,
+    })
+    const boardRequest = lastRpc()
+    expect(boardRequest).toMatchObject({
+      method: "seedBoard",
+      input: {
+        gameId: "game",
+        modeId: "solo",
+        seed: 55,
+        version: "1.0.0",
+        anchored: true,
+      },
+    })
+    respondRpc(boardRequest.id, {
+      gameId: "game",
+      modeId: "solo",
+      gameVersion: "1.0.0",
+      seed: 55,
+      seedKey: "game:solo:1.0.0:seed:55:anchor",
+      anchored: true,
+      period: "seed",
+      entries: [
+        {
+          playerId: "p1",
+          displayName: "P One",
+          achievedAt: 10,
+          ghostId: "abcdefabcdefabcdefabcdef",
+          xpRank: 1,
+          xpLevel: 2,
+          score: { value: 50, type: "higher", won: true, ranked: true },
+        },
+        { playerId: 42, score: { value: "bad", type: "higher" } },
+      ],
+    })
+    const seedBoard = await pendingBoard
+    expect(seedBoard.entries).toHaveLength(1)
+    expect(seedBoard.entries[0]).toMatchObject({
+      playerId: "p1",
+      displayName: "P One",
+      xpRank: 1,
+      xpLevel: 2,
+    })
+
+    const pendingStatus = host.seedStatus({ gameId: "game", modeId: "solo", seed: 55 })
+    const statusRequest = lastRpc()
+    expect(statusRequest).toMatchObject({
+      method: "seedStatus",
+      input: { gameId: "game", modeId: "solo", seed: 55 },
+    })
+    const status = {
+      gameId: "game",
+      modeId: "solo",
+      gameVersion: "1.0.0",
+      seed: 55,
+      seedKey: "game:solo:1.0.0:seed:55",
+      anchored: false,
+      playerId: "p1",
+      attemptsUsed: 0,
+      attemptsLeft: 1,
+      nextRunRanked: true,
+    }
+    respondRpc(statusRequest.id, status)
+    await expect(pendingStatus).resolves.toEqual(status)
+  })
+
+  it("keeps seed bests out of the local personal-best cache", async () => {
+    installBridge()
+    host = new OpenCodeEmbedHost()
+    const pending = host.submit(
+      makeRun({ gameId: "game", modeId: "solo", runId: "run-seed", ranked: true }),
+    )
+    const request = lastRpc()
+    respondRpc(request.id, {
+      ok: true,
+      best: score(80),
+      seedKey: "game:solo:1.0.0:seed:7",
+    })
+    await expect(pending).resolves.toMatchObject({ ok: true })
+    expect(host.storage.get<Score>("best.game.solo")).toBeUndefined()
+  })
+
   it("delivers attention pushes to listeners and ignores malformed events", () => {
     installBridge()
     host = new OpenCodeEmbedHost()

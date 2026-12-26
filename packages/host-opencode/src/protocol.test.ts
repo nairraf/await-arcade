@@ -15,10 +15,12 @@ import {
 } from "./protocol"
 
 describe("bridge protocol", () => {
-  it("exposes a unique allowlist of the 17 arcade RPC methods", () => {
-    expect(ALLOWED_RPC_METHODS).toHaveLength(17)
+  it("exposes a unique allowlist of the 19 arcade RPC methods", () => {
+    expect(ALLOWED_RPC_METHODS).toHaveLength(19)
     expect(new Set(ALLOWED_RPC_METHODS).size).toBe(ALLOWED_RPC_METHODS.length)
     for (const method of ALLOWED_RPC_METHODS) expect(isRpcMethod(method)).toBe(true)
+    expect(isRpcMethod("seedBoard")).toBe(true)
+    expect(isRpcMethod("seedStatus")).toBe(true)
     expect(isRpcMethod("status")).toBe(false)
     expect(isRpcMethod("deletePlayer")).toBe(false)
     expect(isRpcMethod(42)).toBe(false)

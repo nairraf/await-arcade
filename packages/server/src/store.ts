@@ -2,6 +2,13 @@ import type { BoardEntry, Score } from "@await-arcade/contract"
 import type { XpAward, XpAwardInput, XpRecord } from "./xp"
 import { competitionRanks, levelFor } from "./xp"
 
+export interface RunTarget {
+  readonly ghostId?: string
+  readonly displayName?: string
+  readonly score: Score
+  readonly rankKey?: string
+}
+
 export interface RunRecord {
   readonly runId: string
   readonly gameId: string
@@ -16,6 +23,14 @@ export interface RunRecord {
   readonly attempt?: number
   /** Required first input for anchored dailies (Mineflag). */
   readonly anchor?: RunAnchor
+  /** Game rules version bound when the run was issued. */
+  readonly gameVersion?: string
+  /** Canonical key for same-seed runs. */
+  readonly seedKey?: string
+  /** False for later same-seed runs; omitted for random and daily runs. */
+  readonly ranked?: boolean
+  /** Target snapshot taken when a same-seed run starts from a previous run. */
+  readonly target?: RunTarget
 }
 
 export interface RunAnchor {
@@ -32,6 +47,23 @@ export interface GhostRecord {
   readonly seed: number
   readonly anchor?: RunAnchor
   readonly createdAt: number
+  readonly gameVersion?: string
+  readonly displayName?: string
+  readonly score?: Score
+  readonly rankKey?: string
+}
+
+export interface SeedAttemptRecord {
+  readonly seedKey: string
+  readonly gameId: string
+  readonly modeId: string
+  readonly gameVersion: string
+  readonly seed: number
+  readonly playerId: string
+  readonly attempts: number
+  readonly hasEntry: boolean
+  readonly firstStartedAt: number
+  readonly updatedAt: number
 }
 
 /** A player's public XP standing for board enrichment. */
@@ -111,6 +143,10 @@ export interface StoreTx {
   deleteRun(runId: string): Promise<void>
   getEntry(boardId: string, playerId: string): Promise<BoardEntry | undefined>
   putEntry(boardId: string, entry: BoardEntry): Promise<void>
+  getSeedAttempt(seedKey: string, playerId: string): Promise<SeedAttemptRecord | undefined>
+  putSeedAttempt(attempt: SeedAttemptRecord): Promise<void>
+  getSeedEntry(seedKey: string, playerId: string): Promise<BoardEntry | undefined>
+  putSeedEntry(seedKey: string, entry: BoardEntry): Promise<void>
   putGhost(ghost: GhostRecord): Promise<void>
   deleteGhost(ghostId: string): Promise<void>
   /**
@@ -138,6 +174,21 @@ export interface ArcadeStore {
    */
   rank(
     boardId: string,
+    playerId: string,
+    scoreType: Score["type"],
+    entry?: BoardEntry,
+    rankBy?: "score" | "rankKey",
+  ): Promise<number | undefined>
+  getSeedAttempt(seedKey: string, playerId: string): Promise<SeedAttemptRecord | undefined>
+  getSeedEntry(seedKey: string, playerId: string): Promise<BoardEntry | undefined>
+  topSeed(
+    seedKey: string,
+    limit: number,
+    scoreType: Score["type"],
+    rankBy?: "score" | "rankKey",
+  ): Promise<BoardEntry[]>
+  rankSeed(
+    seedKey: string,
     playerId: string,
     scoreType: Score["type"],
     entry?: BoardEntry,
@@ -203,9 +254,54 @@ function attemptKey(challengeId: string, playerId: string): string {
   return `${challengeId}|${playerId}`
 }
 
+function seedAttemptKey(seedKey: string, playerId: string): string {
+  return `${seedKey}__${playerId}`
+}
+
+function topEntries(
+  board: Map<string, BoardEntry> | undefined,
+  limit: number,
+  scoreType: Score["type"],
+  rankBy: "score" | "rankKey",
+): BoardEntry[] {
+  const entries = [...(board?.values() ?? [])]
+  if (rankBy === "rankKey") {
+    entries.sort((left, right) => (left.rankKey ?? "").localeCompare(right.rankKey ?? ""))
+  } else {
+    entries.sort((left, right) =>
+      scoreType === "lower"
+        ? left.score.value - right.score.value
+        : right.score.value - left.score.value,
+    )
+  }
+  return entries.slice(0, limit)
+}
+
+function rankIn(
+  board: Map<string, BoardEntry> | undefined,
+  playerId: string,
+  scoreType: Score["type"],
+  entry: BoardEntry | undefined,
+  rankBy: "score" | "rankKey",
+): number | undefined {
+  if (!entry) return undefined
+  let better = 0
+  for (const item of board?.values() ?? []) {
+    if (item.playerId === playerId) continue
+    if (rankBy === "rankKey") {
+      if (entry.rankKey && item.rankKey && item.rankKey < entry.rankKey) better += 1
+    } else if (beats(item.score, entry.score, scoreType)) {
+      better += 1
+    }
+  }
+  return better + 1
+}
+
 export class MemoryStore implements ArcadeStore {
   private readonly runs = new Map<string, RunRecord>()
   private readonly boards = new Map<string, Map<string, BoardEntry>>()
+  private readonly seedBoards = new Map<string, Map<string, BoardEntry>>()
+  private readonly seedAttempts = new Map<string, SeedAttemptRecord>()
   private readonly players = new Map<string, PlayerRecord>()
   private readonly providers = new Map<string, string>()
   private readonly challengeAttempts = new Map<string, number>()
@@ -214,6 +310,7 @@ export class MemoryStore implements ArcadeStore {
   private readonly flows = new Map<string, AuthFlow>()
   private readonly ghosts = new Map<string, GhostRecord>()
   private readonly xpRecords = new Map<string, XpRecord>()
+  private txTail: Promise<void> = Promise.resolve()
 
   async createRun(run: RunRecord): Promise<void> {
     this.runs.set(run.runId, run)
@@ -226,6 +323,8 @@ export class MemoryStore implements ArcadeStore {
   async transaction<T>(fn: (tx: StoreTx) => Promise<T>): Promise<T> {
     const runs = this.runs
     const boards = this.boards
+    const seedBoards = this.seedBoards
+    const seedAttempts = this.seedAttempts
     const players = this.players
     const ghosts = this.ghosts
     const xpRecords = this.xpRecords
@@ -245,6 +344,20 @@ export class MemoryStore implements ArcadeStore {
       async putEntry(boardId, entry) {
         const board = boards.get(boardId) ?? new Map<string, BoardEntry>()
         boards.set(boardId, board)
+        board.set(entry.playerId, entry)
+      },
+      async getSeedAttempt(seedKey, playerId) {
+        return seedAttempts.get(seedAttemptKey(seedKey, playerId))
+      },
+      async putSeedAttempt(attempt) {
+        seedAttempts.set(seedAttemptKey(attempt.seedKey, attempt.playerId), attempt)
+      },
+      async getSeedEntry(seedKey, playerId) {
+        return seedBoards.get(seedKey)?.get(playerId)
+      },
+      async putSeedEntry(seedKey, entry) {
+        const board = seedBoards.get(seedKey) ?? new Map<string, BoardEntry>()
+        seedBoards.set(seedKey, board)
         board.set(entry.playerId, entry)
       },
       async putGhost(ghost) {
@@ -287,7 +400,12 @@ export class MemoryStore implements ArcadeStore {
         return players.get(playerId)
       },
     }
-    return fn(tx)
+    const run = this.txTail.then(() => fn(tx))
+    this.txTail = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
   }
 
   async top(
@@ -296,17 +414,7 @@ export class MemoryStore implements ArcadeStore {
     scoreType: Score["type"],
     rankBy: "score" | "rankKey" = "score",
   ): Promise<BoardEntry[]> {
-    const entries = [...(this.boards.get(boardId)?.values() ?? [])]
-    if (rankBy === "rankKey") {
-      entries.sort((left, right) => (left.rankKey ?? "").localeCompare(right.rankKey ?? ""))
-    } else {
-      entries.sort((left, right) =>
-        scoreType === "lower"
-          ? left.score.value - right.score.value
-          : right.score.value - left.score.value,
-      )
-    }
-    return entries.slice(0, limit)
+    return topEntries(this.boards.get(boardId), limit, scoreType, rankBy)
   }
 
   async getEntry(boardId: string, playerId: string): Promise<BoardEntry | undefined> {
@@ -321,17 +429,38 @@ export class MemoryStore implements ArcadeStore {
     rankBy: "score" | "rankKey" = "score",
   ): Promise<number | undefined> {
     const mine = entry ?? (await this.getEntry(boardId, playerId))
-    if (!mine) return undefined
-    let better = 0
-    for (const item of this.boards.get(boardId)?.values() ?? []) {
-      if (item.playerId === playerId) continue
-      if (rankBy === "rankKey") {
-        if (mine.rankKey && item.rankKey && item.rankKey < mine.rankKey) better += 1
-      } else if (beats(item.score, mine.score, scoreType)) {
-        better += 1
-      }
-    }
-    return better + 1
+    return rankIn(this.boards.get(boardId), playerId, scoreType, mine, rankBy)
+  }
+
+  async getSeedAttempt(
+    seedKey: string,
+    playerId: string,
+  ): Promise<SeedAttemptRecord | undefined> {
+    return this.seedAttempts.get(seedAttemptKey(seedKey, playerId))
+  }
+
+  async getSeedEntry(seedKey: string, playerId: string): Promise<BoardEntry | undefined> {
+    return this.seedBoards.get(seedKey)?.get(playerId)
+  }
+
+  async topSeed(
+    seedKey: string,
+    limit: number,
+    scoreType: Score["type"],
+    rankBy: "score" | "rankKey" = "score",
+  ): Promise<BoardEntry[]> {
+    return topEntries(this.seedBoards.get(seedKey), limit, scoreType, rankBy)
+  }
+
+  async rankSeed(
+    seedKey: string,
+    playerId: string,
+    scoreType: Score["type"],
+    entry?: BoardEntry,
+    rankBy: "score" | "rankKey" = "score",
+  ): Promise<number | undefined> {
+    const mine = entry ?? (await this.getSeedEntry(seedKey, playerId))
+    return rankIn(this.seedBoards.get(seedKey), playerId, scoreType, mine, rankBy)
   }
 
   async getGhost(ghostId: string): Promise<GhostRecord | undefined> {
@@ -428,6 +557,15 @@ export class MemoryStore implements ArcadeStore {
     for (const board of this.boards.values()) {
       const entry = board.get(playerId)
       if (entry) board.set(playerId, { ...entry, displayName })
+    }
+    for (const attempt of this.seedAttempts.values()) {
+      if (attempt.playerId !== playerId || !attempt.hasEntry) continue
+      const board = this.seedBoards.get(attempt.seedKey)
+      const entry = board?.get(playerId)
+      if (board && entry) board.set(playerId, { ...entry, displayName })
+    }
+    for (const [ghostId, ghost] of this.ghosts) {
+      if (ghost.playerId === playerId) this.ghosts.set(ghostId, { ...ghost, displayName })
     }
     return player
   }
@@ -538,6 +676,10 @@ export class MemoryStore implements ArcadeStore {
       if (token.playerId === playerId) this.accessTokens.delete(hash)
     }
     for (const board of this.boards.values()) board.delete(playerId)
+    for (const [key, attempt] of this.seedAttempts) {
+      if (attempt.playerId === playerId) this.seedAttempts.delete(key)
+    }
+    for (const board of this.seedBoards.values()) board.delete(playerId)
     for (const [ghostId, ghost] of this.ghosts) {
       if (ghost.playerId === playerId) this.ghosts.delete(ghostId)
     }
