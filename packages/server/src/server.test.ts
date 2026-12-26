@@ -2716,50 +2716,115 @@ describe("seed challenge", () => {
       })
       expect(compatibleRun?.target).not.toHaveProperty("displayName")
 
-      // All-time PB with an off-anchor first input skips origin seeding.
-      const offRes = await postRun(root, {
-        gameId: "mineflag",
-        modeId: "beginner",
-        playerId: "origin-off",
-      })
-      const offRun = (await offRes.json()) as { runId: string; seed: number }
-      const offWin = playTurn(entry.core, entry.meta, {
-        seed: offRun.seed,
-        mode,
-        inputs: mineflagWinInputs(offRun.seed, "beginner", { x: 0, y: 0 }),
-      })
-      expect((await submitReplay(root, offRun.runId, offWin.replay)).status).toBe(200)
-      const offSeedKey = `mineflag:beginner:${meta.version}:seed:${offRun.seed}`
-      expect(await store.getSeedAttempt(offSeedKey, "origin-off")).toBeUndefined()
-      expect(await store.getSeedEntry(offSeedKey, "origin-off")).toBeUndefined()
-      const offGhost = (await fetch(`${root}/v1/runs/${offRun.runId}/ghost`).then((response) =>
-        response.json(),
-      )) as Record<string, unknown>
-      expect(offGhost).not.toHaveProperty("anchor")
+      const allTimeWin = async (
+        playerId: string,
+        buildInputs: (seed: number) => MineflagWinInput[],
+      ) => {
+        const res = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId,
+        })
+        const run = (await res.json()) as { runId: string; seed: number }
+        const played = playTurn(entry.core, entry.meta, {
+          seed: run.seed,
+          mode,
+          inputs: buildInputs(run.seed),
+        })
+        expect(played.state.phase).toBe("won")
+        const submit = await submitReplay(root, run.runId, played.replay)
+        expect(submit.status).toBe(200)
+        return {
+          runId: run.runId,
+          seed: run.seed,
+          seedKey: `mineflag:beginner:${meta.version}:seed:${run.seed}`,
+        }
+      }
+
+      // Off-anchor PB first inputs still consume the origin seed attempt, but write no
+      // seed-board entry (layout incompatible). None may reopen a ranked try.
+      const offAnchorCases: Array<{
+        readonly playerId: string
+        readonly buildInputs: (seed: number) => MineflagWinInput[]
+      }> = [
+        {
+          playerId: "origin-corner",
+          buildInputs: (seed) => mineflagWinInputs(seed, "beginner", { x: 0, y: 0 }),
+        },
+        {
+          playerId: "origin-neighbour",
+          buildInputs: (seed) => mineflagWinInputs(seed, "beginner", { x: 3, y: 4 }),
+        },
+        {
+          playerId: "origin-flag-first",
+          buildInputs: (seed) => {
+            const anchorWin = mineflagWinInputs(seed, "beginner", { x: 4, y: 4 })
+            return [
+              { type: "flag", x: 0, y: 0 },
+              { type: "flag", x: 0, y: 0 },
+              ...anchorWin,
+            ]
+          },
+        },
+      ]
+
+      for (const item of offAnchorCases) {
+        const offRun = await allTimeWin(item.playerId, item.buildInputs)
+        const attempt = await store.getSeedAttempt(offRun.seedKey, item.playerId)
+        expect(attempt).toMatchObject({ attempts: 1, hasEntry: false })
+        expect(attempt?.firstStartedAt).toBeTypeOf("number")
+        expect(await store.getSeedEntry(offRun.seedKey, item.playerId)).toBeUndefined()
+        const offGhost = (await fetch(`${root}/v1/runs/${offRun.runId}/ghost`).then(
+          (response) => response.json(),
+        )) as Record<string, unknown>
+        expect(offGhost).not.toHaveProperty("anchor")
+
+        const status = (await fetch(
+          `${root}/v1/boards/mineflag/beginner/seeds/${offRun.seed}/player/${item.playerId}`,
+        ).then((response) => response.json())) as Record<string, unknown>
+        expect(status).toMatchObject({
+          attemptsUsed: 1,
+          attemptsLeft: 0,
+          nextRunRanked: false,
+        })
+        const nextStartRes = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId: item.playerId,
+          seed: offRun.seed,
+        })
+        expect(nextStartRes.status).toBe(201)
+        expect(await nextStartRes.json()).toMatchObject({
+          ranked: false,
+          seedKey: offRun.seedKey,
+        })
+      }
 
       // All-time PB whose first input matches the derived anchor seeds the canonical board.
-      const matchRes = await postRun(root, {
-        gameId: "mineflag",
-        modeId: "beginner",
-        playerId: "origin-match",
-      })
-      const matchRun = (await matchRes.json()) as { runId: string; seed: number }
-      const matchWin = playTurn(entry.core, entry.meta, {
-        seed: matchRun.seed,
-        mode,
-        inputs: mineflagWinInputs(matchRun.seed, "beginner", { x: 4, y: 4 }),
-      })
-      expect((await submitReplay(root, matchRun.runId, matchWin.replay)).status).toBe(200)
-      const matchSeedKey = `mineflag:beginner:${meta.version}:seed:${matchRun.seed}`
-      const matchAttempt = await store.getSeedAttempt(matchSeedKey, "origin-match")
+      const matchRun = await allTimeWin(
+        "origin-match",
+        (seed) => mineflagWinInputs(seed, "beginner", { x: 4, y: 4 }),
+      )
+      const matchAttempt = await store.getSeedAttempt(matchRun.seedKey, "origin-match")
       expect(matchAttempt).toMatchObject({ attempts: 1, hasEntry: true })
-      expect((await store.getSeedEntry(matchSeedKey, "origin-match"))?.ghostId).toBe(
+      expect((await store.getSeedEntry(matchRun.seedKey, "origin-match"))?.ghostId).toBe(
         matchRun.runId,
       )
       const matchGhost = (await fetch(`${root}/v1/runs/${matchRun.runId}/ghost`).then(
         (response) => response.json(),
       )) as Record<string, unknown>
       expect(matchGhost.anchor).toEqual({ type: "reveal", x: 4, y: 4 })
+      const matchNextRes = await postRun(root, {
+        gameId: "mineflag",
+        modeId: "beginner",
+        playerId: "origin-match",
+        seed: matchRun.seed,
+      })
+      expect(matchNextRes.status).toBe(201)
+      expect(await matchNextRes.json()).toMatchObject({
+        ranked: false,
+        seedKey: matchRun.seedKey,
+      })
     })
   })
 
