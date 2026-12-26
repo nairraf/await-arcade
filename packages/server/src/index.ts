@@ -1217,7 +1217,6 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
               run.gameVersion ?? entry.meta.version,
               run.seed,
             )
-        const shouldOriginSeed = Boolean(originSeedKey && originCompatible)
         const ghostAnchor = run.anchor ?? (originCompatible ? originAnchor : undefined)
 
         const outcome = await store.transaction(async (tx) => {
@@ -1228,12 +1227,18 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
 
           // All reads must happen before any write in a Firestore transaction.
           const previous = await tx.getEntry(key, run.playerId)
-          const originAttempt = shouldOriginSeed
-            ? await tx.getSeedAttempt(originSeedKey!, run.playerId)
-            : undefined
+          const beatPrevious =
+            !previous ||
+            (boardRankKey && previous.rankKey
+              ? boardRankKey < previous.rankKey
+              : winner(boardScore, previous.score))
+          const originAttempt =
+            originSeedKey && beatPrevious
+              ? await tx.getSeedAttempt(originSeedKey, run.playerId)
+              : undefined
           const originEntry =
-            shouldOriginSeed && !originAttempt
-              ? await tx.getSeedEntry(originSeedKey!, run.playerId)
+            originSeedKey && originCompatible && beatPrevious && !originAttempt
+              ? await tx.getSeedEntry(originSeedKey, run.playerId)
               : undefined
           const xpAward = score.ranked
             ? await tx.recordXp({
@@ -1248,12 +1253,6 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
                 now,
               })
             : undefined
-
-          const beatPrevious =
-            !previous ||
-            (boardRankKey && previous.rankKey
-              ? boardRankKey < previous.rankKey
-              : winner(boardScore, previous.score))
           const best = beatPrevious ? boardScore : previous.score
           const bestRankKey = beatPrevious ? boardRankKey : previous.rankKey
 
@@ -1282,27 +1281,54 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
             if (run.challengeId && previous?.ghostId && previous.ghostId !== runId) {
               await tx.deleteGhost(previous.ghostId)
             }
-            if (shouldOriginSeed && originSeedKey && !originAttempt && !originEntry) {
-              await tx.putSeedAttempt({
-                seedKey: originSeedKey,
-                gameId: run.gameId,
-                modeId: run.modeId,
-                gameVersion: run.gameVersion ?? entry.meta.version,
-                seed: run.seed,
-                playerId: run.playerId,
-                attempts: 1,
-                hasEntry: true,
-                firstStartedAt: run.createdAt,
-                updatedAt: now,
-              })
-              await tx.putSeedEntry(originSeedKey, {
-                playerId: run.playerId,
-                displayName: player.displayName,
-                score: best,
-                achievedAt: now,
-                ghostId: runId,
-                ...(bestRankKey ? { rankKey: bestRankKey } : {}),
-              })
+            if (originSeedKey) {
+              if (originCompatible) {
+                if (!originAttempt) {
+                  await tx.putSeedAttempt({
+                    seedKey: originSeedKey,
+                    gameId: run.gameId,
+                    modeId: run.modeId,
+                    gameVersion: run.gameVersion ?? entry.meta.version,
+                    seed: run.seed,
+                    playerId: run.playerId,
+                    attempts: 1,
+                    hasEntry: true,
+                    firstStartedAt: run.createdAt,
+                    updatedAt: now,
+                  })
+                } else if (!originAttempt.hasEntry) {
+                  await tx.putSeedAttempt({
+                    ...originAttempt,
+                    hasEntry: true,
+                    updatedAt: now,
+                  })
+                }
+                if (!originEntry) {
+                  await tx.putSeedEntry(originSeedKey, {
+                    playerId: run.playerId,
+                    displayName: player.displayName,
+                    score: best,
+                    achievedAt: now,
+                    ghostId: runId,
+                    ...(bestRankKey ? { rankKey: bestRankKey } : {}),
+                  })
+                }
+              } else if (!originAttempt) {
+                // Off-anchor PB: no layout-compatible board entry, but consume the
+                // origin seed's ranked try so it cannot be reopened on this seed.
+                await tx.putSeedAttempt({
+                  seedKey: originSeedKey,
+                  gameId: run.gameId,
+                  modeId: run.modeId,
+                  gameVersion: run.gameVersion ?? entry.meta.version,
+                  seed: run.seed,
+                  playerId: run.playerId,
+                  attempts: 1,
+                  hasEntry: false,
+                  firstStartedAt: run.createdAt,
+                  updatedAt: now,
+                })
+              }
             }
           } else if (previous && previous.displayName !== player.displayName) {
             await tx.putEntry(key, {
