@@ -59,16 +59,18 @@ Board ids:
 mineflag:expert:all
 mineflag:expert:daily:2026-11-07
 mineflag:expert:1.2.0:seed:123456789
-mineflag:beginner:1.2.0:seed:123456789:anchor
+mineflag:beginner:1.2.0:seed:123456789
 await-arcade:xp:all
 await-arcade:xp:season:2026-11
 ```
 
-Same-seed keys are `${gameId}:${modeId}:${gameVersion}:seed:${seed}` (plus
-`:anchor` for server-anchored seeds). They are disjoint from `:all` and daily
-board ids, and live in their own `seedBoards` and `seedAttempts` collections.
-A game-version bump yields a fresh key and board; older boards stay readable
-with `?version=<semver>`.
+Same-seed keys are `${gameId}:${modeId}:${gameVersion}:seed:${seed}` with no
+anchor suffix. They are disjoint from `:all` and daily board ids, and live in
+their own `seedBoards` and `seedAttempts` collections. For games whose meta
+declares `dailyAnchor` (Mineflag), every server-issued seed run is
+automatically anchored with the server-derived centre-reveal anchor, so one
+canonical seed has one board and one ranked try. A game-version bump yields a
+fresh key and board; older boards stay readable with `?version=<semver>`.
 
 ## API
 
@@ -82,14 +84,14 @@ GET  /v1/challenges/today         featured daily descriptor + attempts left
 POST /v1/challenges/:id/runs      issue a run token (consumes an attempt)
 GET  /v1/challenges/:id/board     daily board
 GET  /v1/runs/:id/ghost           target/previous-run descriptor (allowlist; versionMatch)
-POST /v1/runs                     { gameId, modeId, playerId?, seed?, ghostId?, anchored? }
+POST /v1/runs                     { gameId, modeId, playerId?, seed?, ghostId? }
                                   -> { runId, gameId, modeId, gameVersion, seed, seedKey?, playerId, expiresAt, ranked?, attemptsUsed?, attemptsLeft?, anchor? }
 POST /v1/runs/:id/submit          { replay } -> { ok, score, best?, rank?, xp?, challengeId?, ranked?, seedKey?, targetComparison? }
 GET  /v1/boards/:gameId/:modeId         -> { entries, period }
 GET  /v1/boards/:gameId/:modeId/player/:playerId -> { entry? (includes xpLevel, xpRank), rank? }
-GET  /v1/boards/:gameId/:modeId/seeds/:seed                 (?version=<semver>&anchored=1)
-                                  -> { gameId, modeId, gameVersion, seed, seedKey, anchored, period: "seed", entries }
-GET  /v1/boards/:gameId/:modeId/seeds/:seed/player/:playerId (?version=<semver>&anchored=1)
+GET  /v1/boards/:gameId/:modeId/seeds/:seed                 (?version=<semver>)
+                                  -> { gameId, modeId, gameVersion, seed, seedKey, period: "seed", entries }
+GET  /v1/boards/:gameId/:modeId/seeds/:seed/player/:playerId (?version=<semver>)
                                   -> owner: { ..., attemptsUsed, attemptsLeft, nextRunRanked, entry?, rank? }
                                   -> third party: { ..., playerId, entry?, rank? }
 GET  /v1/me                       identity
@@ -102,8 +104,8 @@ Board GETs (all-time, daily, and per-seed) send
 `Cache-Control: public, max-age=30, s-maxage=30`; the player-best and
 third-party seed-status GETs send `private, max-age=15`, while `/player/me`
 and owner seed-status GETs are `no-store`. Everything else is `no-store`.
-Seed-status reads are rate-limited (default 60/min per IP). Seed starts are
-rate-limited per player (default 30 per 10 min).
+Seed-board and seed-status reads are rate-limited per IP (default 60/min each).
+Seed starts are rate-limited per player (default 30 per 10 min).
 Board entries include `xpLevel` and `xpRank`: the player's arcade XP level and
 global competition rank by total XP, enriched on read from a projection of the
 `players` collection. Rows show `LVL n · Rn`; players with no XP have no
@@ -279,13 +281,19 @@ Playing a known seed is a real **same-seed challenge**:
   a ranked run; every later start on that key is unranked. Unranked play before
   the ranked try is impossible server-side; client `ranked`/`practice` flags are
   ignored.
-- Server-anchored seeds (`anchored: true` for games declaring `meta.dailyAnchor`)
-  derive the anchor on the server and append `:anchor` to the key, so anchored
-  and manual seeds never share a board. Every run with an anchor enforces it as
-  the first submitted input (`422`).
+- Games declaring `meta.dailyAnchor` (Mineflag) automatically derive the
+  centre-reveal anchor on the server for every seed run; clients cannot choose
+  anchored versus unanchored seed play. Every run with an anchor enforces it as
+  the first submitted input (`422`). Non-dailyAnchor games stay unanchored.
 - Optional `ghostId` refers to a previous verified run. The server validates
   game/mode/seed, rejects an explicit older-version run with `409`, snapshots
-  the target on the run for comparison, and never trusts client coordinates.
+  the target (`ghostId`, score, rank key — no display name) on the run for
+  comparison when the layout is compatible, and never trusts client
+  coordinates. For dailyAnchor games, a ghost whose anchor is absent or
+  differs from the server-derived anchor is a different board layout: the run
+  still issues on the canonical seed, but no target is snapshotted and the UI
+  pre-start card shows a notice instead of a target. Daily-row ghosts carry the
+  matching centre-reveal anchor and remain valid targets.
   The descriptor route `GET /v1/runs/:id/ghost` exposes only an allowlist
   (identity, seed/mode/anchor, version, display name, score/rank key,
   `versionMatch`) — never input logs, tokens, or account data.
@@ -299,10 +307,20 @@ Playing a known seed is a real **same-seed challenge**:
   on read) and award daily-capped XP. Unranked seed submissions write no board
   entry, no descriptor, and no XP. Target comparison uses the same ranking
   policy (primary value, then server-time rank key when timed).
-- Personal-best all-time runs seed their origin seed board and attempt record
-  (`hasEntry: true`) in the same transaction, so the originator cannot take a
-  second ranked try on that seed. Superseded all-time descriptors are retained
-  until account deletion so seed-board references never dangle.
+- Personal-best all-time runs seed their origin canonical seed board and
+  attempt record (`hasEntry: true`) in the same transaction, so the originator
+  cannot take a second ranked try on that seed. For dailyAnchor games this only
+  happens when the PB replay's first input matches the server-derived anchor
+  for that seed (so the entry is layout-compatible); otherwise origin seeding
+  is skipped for that PB.
+  **Accepted residual:** random all-time runs that are abandoned or do not set
+  an all-time PB do not record a ranked try on that random seed; this follows
+  the PB-only origin-seeding model and is accepted because random seeds are not
+  publicly advertised.
+- Superseded all-time descriptors are retained until account deletion so
+  seed-board references never dangle. Renames page through seed attempts,
+  boards, and descriptors with bounded read concurrency; account deletion
+  removes all seed attempts and seed-board entries alongside descriptors.
 - Daily challenges keep their separate three-attempt model; seed attempts and
   seed boards never interact with daily attempts or the daily board.
 

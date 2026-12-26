@@ -4,7 +4,6 @@ import { competitionRanks, levelFor } from "./xp"
 
 export interface RunTarget {
   readonly ghostId?: string
-  readonly displayName?: string
   readonly score: Score
   readonly rankKey?: string
 }
@@ -258,6 +257,13 @@ function seedAttemptKey(seedKey: string, playerId: string): string {
   return `${seedKey}__${playerId}`
 }
 
+function compareRankKeys(left: string | undefined, right: string | undefined): number {
+  if (left === undefined && right === undefined) return 0
+  if (left === undefined) return 1
+  if (right === undefined) return -1
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 function topEntries(
   board: Map<string, BoardEntry> | undefined,
   limit: number,
@@ -266,7 +272,7 @@ function topEntries(
 ): BoardEntry[] {
   const entries = [...(board?.values() ?? [])]
   if (rankBy === "rankKey") {
-    entries.sort((left, right) => (left.rankKey ?? "").localeCompare(right.rankKey ?? ""))
+    entries.sort((left, right) => compareRankKeys(left.rankKey, right.rankKey))
   } else {
     entries.sort((left, right) =>
       scoreType === "lower"

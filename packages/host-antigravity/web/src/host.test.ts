@@ -93,8 +93,22 @@ describe("SidecarHost", () => {
       gameVersion: "1.0.0",
       seed: 77,
       seedKey: "game:solo:1.0.0:seed:77",
-      anchored: false,
       playerId: "p1",
+      entry: {
+        playerId: "p1",
+        displayName: "P One",
+        achievedAt: 5,
+        ghostId: "abcdefabcdefabcdefabcdef",
+        xpRank: 2,
+        xpLevel: 3,
+        score: {
+          value: 40,
+          type: "higher",
+          won: true,
+          ranked: true,
+          detail: { keep: "yes", nested: { drop: true } },
+        },
+      },
       attemptsUsed: 1,
       attemptsLeft: 0,
       nextRunRanked: false,
@@ -108,7 +122,6 @@ describe("SidecarHost", () => {
           gameVersion: "1.0.0",
           seed: 77,
           seedKey: "game:solo:1.0.0:seed:77",
-          anchored: false,
           period: "seed",
           entries: [
             {
@@ -137,7 +150,6 @@ describe("SidecarHost", () => {
       modeId: "solo",
       seed: 77,
       ghostId: "abcdefabcdefabcdefabcdef",
-      anchored: true,
     })
     expect(started).toEqual(startResult)
     expect(calls[0]).toEqual({
@@ -147,7 +159,6 @@ describe("SidecarHost", () => {
         modeId: "solo",
         seed: 77,
         ghostId: "abcdefabcdefabcdefabcdef",
-        anchored: true,
       },
     })
 
@@ -156,7 +167,6 @@ describe("SidecarHost", () => {
       modeId: "solo",
       seed: 77,
       version: "1.0.0",
-      anchored: true,
     })
     expect(calls[1]).toEqual({
       path: "/api/seed-board",
@@ -165,7 +175,6 @@ describe("SidecarHost", () => {
         modeId: "solo",
         seed: 77,
         version: "1.0.0",
-        anchored: true,
       },
     })
     expect(board.entries).toHaveLength(1)
@@ -176,7 +185,27 @@ describe("SidecarHost", () => {
       path: "/api/seed-status",
       body: { gameId: "game", modeId: "solo", seed: 77 },
     })
-    expect(status).toEqual(statusResult)
+    expect(status).toMatchObject({
+      gameId: "game",
+      seed: 77,
+      attemptsUsed: 1,
+      attemptsLeft: 0,
+      nextRunRanked: false,
+    })
+    expect(status.entry).toMatchObject({
+      playerId: "p1",
+      displayName: "P One",
+      xpRank: 2,
+      xpLevel: 3,
+      score: {
+        value: 40,
+        type: "higher",
+        won: true,
+        ranked: true,
+        detail: { keep: "yes" },
+      },
+    })
+    expect(status.entry?.score.detail).not.toHaveProperty("nested")
 
     const submitted = await host.submit(
       makeRun({ gameId: "game", modeId: "solo", runId: "run-77" }),

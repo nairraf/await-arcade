@@ -1,4 +1,4 @@
-import { Firestore } from "@google-cloud/firestore"
+import { Firestore, type Query, type QueryDocumentSnapshot } from "@google-cloud/firestore"
 import {
   nameKey,
   type AccessTokenRecord,
@@ -398,35 +398,60 @@ export class FirestoreStore implements ArcadeStore {
     if (updated === "limited" || !updated) return updated
 
     // Board rows are denormalized for display; keep existing entries in sync.
-    const [boards, seedAttempts, ghosts] = await Promise.all([
-      this.db.collection("boards").get(),
-      this.db.collection("seedAttempts").where("playerId", "==", playerId).get(),
-      this.db.collection("ghosts").where("playerId", "==", playerId).get(),
-    ])
-    const seedEntries = await Promise.all(
-      seedAttempts.docs
+    // Page every query and bound concurrent reads so large accounts stay cheap.
+    const writer = this.db.bulkWriter()
+    const readChunk = 25
+    const syncRefs = async (refs: QueryDocumentSnapshot["ref"][]) => {
+      for (let index = 0; index < refs.length; index += readChunk) {
+        const chunk = refs.slice(index, index + readChunk)
+        const snapshots = chunk.length > 0 ? await this.db.getAll(...chunk) : []
+        for (const snapshot of snapshots) {
+          if (snapshot.exists) writer.set(snapshot.ref, { displayName }, { merge: true })
+        }
+      }
+    }
+
+    const boardsQuery = this.db.collection("boards")
+    await this.eachPage(boardsQuery, async (docs) => {
+      const refs = docs.map((board) => board.ref.collection("entries").doc(playerId))
+      await syncRefs(refs)
+    })
+
+    const seedQuery = this.db
+      .collection("seedAttempts")
+      .where("playerId", "==", playerId)
+    await this.eachPage(seedQuery, async (docs) => {
+      const refs = docs
         .map((doc) => doc.data() as SeedAttemptRecord)
         .filter((attempt) => attempt.hasEntry)
-        .map(async (attempt) => {
-          const entryRef = this.seedEntryDoc(attempt.seedKey, playerId)
-          const entry = await entryRef.get()
-          return entry.exists ? entryRef : undefined
-        }),
-    )
-    const writer = this.db.bulkWriter()
-    for (const board of boards.docs) {
-      const entryRef = board.ref.collection("entries").doc(playerId)
-      const entry = await entryRef.get()
-      if (entry.exists) writer.set(entryRef, { displayName }, { merge: true })
-    }
-    for (const entryRef of seedEntries) {
-      if (entryRef) writer.set(entryRef, { displayName }, { merge: true })
-    }
-    for (const ghost of ghosts.docs) {
-      writer.set(ghost.ref, { displayName }, { merge: true })
-    }
+        .map((attempt) => this.seedEntryDoc(attempt.seedKey, playerId))
+      await syncRefs(refs)
+    })
+
+    const ghostQuery = this.db.collection("ghosts").where("playerId", "==", playerId)
+    await this.eachPage(ghostQuery, async (docs) => {
+      for (const ghost of docs) writer.set(ghost.ref, { displayName }, { merge: true })
+    })
     await writer.close()
     return updated
+  }
+
+  private async eachPage(
+    query: Query,
+    handle: (docs: QueryDocumentSnapshot[]) => Promise<void>,
+    pageSize = 200,
+  ): Promise<void> {
+    let cursor: QueryDocumentSnapshot | undefined
+    for (;;) {
+      // Firestore orders unordered queries by document ID, so cursor paging needs no extra index.
+      let pageQuery = query.limit(pageSize)
+      if (cursor) pageQuery = pageQuery.startAfter(cursor)
+      const page = await pageQuery.get()
+      if (page.empty) break
+      await handle(page.docs)
+      if (page.docs.length < pageSize) break
+      cursor = page.docs[page.docs.length - 1]
+    }
   }
 
   async getGhost(ghostId: string): Promise<GhostRecord | undefined> {

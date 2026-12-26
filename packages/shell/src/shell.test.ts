@@ -251,6 +251,427 @@ describe("shell run overlays", () => {
 })
 
 describe("same-seed challenge", () => {
+  it("confirms before leaving an active run from the board overlay and ignores a stale ghost fetch", async () => {
+    const store = new Map<string, unknown>()
+    const calls = { start: [] as Array<Record<string, unknown>>, toasts: [] as string[] }
+    let ghostResolve: ((value: unknown) => void) | undefined
+    const rivalScore: Score = { value: 80, type: "higher", won: false, ranked: true }
+    const boardEntry = {
+      playerId: "rival",
+      displayName: "Rival",
+      ghostId: "aaaaaaaaaaaaaaaaaaaaaaaa",
+      achievedAt: 1,
+      score: rivalScore,
+    }
+    const host: GameHost = {
+      name: "opencode",
+      storage: {
+        get: <T,>(key: string): T | undefined => store.get(key) as T | undefined,
+        set: (key, value) => {
+          store.set(key, value)
+        },
+        remove: (key) => {
+          store.delete(key)
+        },
+      },
+      audio: { play: () => undefined, muted: () => true, toggle: () => true },
+      toast: (message) => {
+        calls.toasts.push(message)
+      },
+      best: () => undefined,
+      board: async () => [boardEntry],
+      ghost: async (ghostId) => {
+        if (ghostResolve) {
+          const pending = new Promise((resolve) => {
+            ghostResolve = resolve
+          })
+          await pending
+        }
+        return {
+          ghostId,
+          gameId: "test-game",
+          modeId: "solo",
+          seed: 1234,
+          gameVersion: "1.0.0",
+          displayName: "Rival",
+          score: rivalScore,
+          versionMatch: true,
+        }
+      },
+      seedBoard: async (input) => ({
+        gameId: input.gameId,
+        modeId: input.modeId,
+        gameVersion: "1.0.0",
+        seed: input.seed,
+        seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
+        period: "seed",
+        entries: [boardEntry],
+      }),
+      seedStatus: async (input) => ({
+        gameId: input.gameId,
+        modeId: input.modeId,
+        gameVersion: "1.0.0",
+        seed: input.seed,
+        seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
+        playerId: "player-1",
+        attemptsUsed: 0,
+        attemptsLeft: 1,
+        nextRunRanked: true,
+      }),
+      authState: async () => ({ signedIn: true, playerId: "player-1", displayName: "Player" }),
+      start: async (input) => {
+        calls.start.push(input as unknown as Record<string, unknown>)
+        const seed = input.seed ?? 7
+        return {
+          seed,
+          runId: "run-seed-1",
+          gameVersion: "1.0.0",
+          seedKey: `test-game:solo:1.0.0:seed:${seed}`,
+          ranked: true,
+          attemptsUsed: 1,
+          attemptsLeft: 0,
+        }
+      },
+      submit: async (run) => ({ ok: true, score: run.score, rank: 1, xp: 10, ranked: true }),
+    }
+
+    document.body.innerHTML = '<div id="arcade"></div>'
+    const root = document.querySelector<HTMLElement>("#arcade")!
+    arcade = createArcade({ root, games: [entry], host })
+
+    // Start a ranked seed run from the hub.
+    const hub = [...root.querySelectorAll<HTMLButtonElement>(".arcade-top-meta button")].find(
+      (button) => button.textContent === "Leaderboards",
+    )!
+    hub.click()
+    await vi.waitFor(() =>
+      expect(root.querySelector(".arcade-boards-list")?.textContent).toContain("Play seed"),
+    )
+    ;[...root.querySelectorAll<HTMLButtonElement>(".arcade-boards-list button")]
+      .find((button) => button.textContent === "Play seed")!
+      .click()
+    await vi.waitFor(() =>
+      expect(root.querySelector(".arcade-seed-pre-start")).not.toBeNull(),
+    )
+    ;[...root.querySelector<HTMLElement>(".arcade-seed-pre-start")!.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Start run")!
+      .click()
+    await vi.waitFor(() => expect(dispatch).toBeDefined())
+
+    // Open the in-game board overlay while the run is active.
+    gameAction(root, "Leaderboard").click()
+    await vi.waitFor(() =>
+      expect(overlay(root).textContent).toContain("LEADERBOARD · ALL TIME"),
+    )
+    const confirmMock = vi.fn(() => false)
+    const previousConfirm = globalThis.confirm
+    globalThis.confirm = confirmMock as unknown as typeof globalThis.confirm
+    try {
+      const overlayPlaySeed = [...overlay(root).querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent === "Play seed",
+      )!
+      overlayPlaySeed.click()
+      await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1))
+      expect(confirmMock).toHaveBeenCalledWith(
+        "Leave this seed run? Your 1 ranked try is already used; the next run will be unranked.",
+      )
+      expect(root.querySelector(".arcade-game")).not.toBeNull()
+      expect(root.querySelector(".arcade-seed-pre-start")).toBeNull()
+    } finally {
+      globalThis.confirm = previousConfirm
+    }
+
+    // Navigating away while host.ghost is in flight must not hijack the screen.
+    const pendingGhost = new Promise<unknown>((resolve) => {
+      ghostResolve = resolve
+    })
+    const previousGhost = host.ghost!
+    host.ghost = async () => {
+      await pendingGhost
+      return {
+        ghostId: "aaaaaaaaaaaaaaaaaaaaaaaa",
+        gameId: "test-game",
+        modeId: "solo",
+        seed: 1234,
+        gameVersion: "1.0.0",
+        displayName: "Rival",
+        score: rivalScore,
+        versionMatch: true,
+      }
+    }
+    ;[...overlay(root).querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Play seed",
+    )!.click()
+    // Leave the board overlay / finish navigation by returning to the lobby.
+    const home = [...root.querySelectorAll<HTMLButtonElement>(".arcade-top-meta button")].find(
+      (button) => button.textContent === "Home",
+    )!
+    globalThis.confirm = (() => true) as unknown as typeof globalThis.confirm
+    home.click()
+    await vi.waitFor(() => expect(root.querySelector(".arcade-grid")).not.toBeNull())
+    ghostResolve?.(undefined)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(root.querySelector(".arcade-seed-pre-start")).toBeNull()
+    expect(root.querySelector(".arcade-grid")).not.toBeNull()
+    host.ghost = previousGhost
+    globalThis.confirm = previousConfirm
+  })
+
+  it("does not show a confirm on Game Over Play again and handles seed leaderboard/status edge cases", async () => {
+    const store = new Map<string, unknown>()
+    const calls = { start: [] as Array<Record<string, unknown>>, toasts: [] as string[] }
+    const rivalScore: Score = { value: 80, type: "higher", won: false, ranked: true }
+    const rows = Array.from({ length: 5 }, (_, index) => ({
+      playerId: `rival-${index}`,
+      displayName: `Rival ${index}`,
+      ghostId: `aaaaaaaaaaaaaaaaaaaaaaa${index}`,
+      achievedAt: index,
+      score: { ...rivalScore, value: 80 - index },
+    }))
+    let failStatus = true
+    const host: GameHost = {
+      name: "opencode",
+      storage: {
+        get: <T,>(key: string): T | undefined => store.get(key) as T | undefined,
+        set: (key, value) => {
+          store.set(key, value)
+        },
+        remove: (key) => {
+          store.delete(key)
+        },
+      },
+      audio: { play: () => undefined, muted: () => true, toggle: () => true },
+      toast: (message) => {
+        calls.toasts.push(message)
+      },
+      best: () => undefined,
+      board: async () => rows,
+      ghost: async (ghostId) => ({
+        ghostId,
+        gameId: "test-game",
+        modeId: "solo",
+        seed: 1234,
+        gameVersion: "1.0.0",
+        displayName: "Rival 0",
+        score: rivalScore,
+        versionMatch: true,
+      }),
+      seedBoard: async (input) => ({
+        gameId: input.gameId,
+        modeId: input.modeId,
+        gameVersion: "1.0.0",
+        seed: input.seed,
+        seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
+        period: "seed",
+        entries: rows,
+      }),
+      seedStatus: async (input) => {
+        if (failStatus) throw new Error("status offline")
+        return {
+          gameId: input.gameId,
+          modeId: input.modeId,
+          gameVersion: "1.0.0",
+          seed: input.seed,
+          seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
+          playerId: "player-1",
+          attemptsUsed: 0,
+          attemptsLeft: 1,
+          nextRunRanked: true,
+        }
+      },
+      authState: async () => ({ signedIn: true, playerId: "player-1", displayName: "Player" }),
+      start: async (input) => {
+        calls.start.push(input as unknown as Record<string, unknown>)
+        const seed = input.seed ?? 7
+        return {
+          seed,
+          runId: "run-seed-2",
+          gameVersion: "1.0.0",
+          seedKey: `test-game:solo:1.0.0:seed:${seed}`,
+          ranked: true,
+          attemptsUsed: 1,
+          attemptsLeft: 0,
+        }
+      },
+      submit: async (run) => ({ ok: true, score: run.score, rank: 1, xp: 10, ranked: true }),
+    }
+    document.body.innerHTML = '<div id="arcade"></div>'
+    const root = document.querySelector<HTMLElement>("#arcade")!
+    arcade = createArcade({ root, games: [entry], host })
+
+    ;[...root.querySelectorAll<HTMLButtonElement>(".arcade-top-meta button")]
+      .find((button) => button.textContent === "Leaderboards")!
+      .click()
+    await vi.waitFor(() =>
+      expect(root.querySelector(".arcade-boards-list")?.textContent).toContain("Play seed"),
+    )
+    const seedInput = root.querySelector<HTMLInputElement>(".arcade-seed-input")!
+    seedInput.value = "42"
+    root.querySelector<HTMLButtonElement>(".arcade-seed-entry button")!.click()
+    await vi.waitFor(() =>
+      expect(root.querySelector(".arcade-seed-pre-start")?.textContent).toContain("Seed #42"),
+    )
+    const card = root.querySelector<HTMLElement>(".arcade-seed-pre-start")!
+    // Failed status fetch must not claim "1 ranked try".
+    expect(card.querySelector(".arcade-seed-badge")?.textContent).not.toBe("1 ranked try")
+    expect(card.textContent).toContain("Could not check your ranked try")
+    expect(card.querySelector(".arcade-seed-warning")?.textContent).not.toBe(
+      seedWarning(true),
+    )
+    // Seed leaderboard toggles cleanly between the top-3 preview and the full list.
+    const boardButton = [...card.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Seed leaderboard",
+    )!
+    expect(boardButton.disabled).toBe(false)
+    const preview = card.querySelector<HTMLElement>(".arcade-seed-preview")!
+    const fullList = card.querySelector<HTMLElement>(".arcade-seed-full-list")!
+    expect(preview.hidden).toBe(false)
+    expect(fullList.hidden).toBe(true)
+    expect(preview.querySelectorAll(".arcade-board-row")).toHaveLength(3)
+    expect(fullList.querySelectorAll(".arcade-board-row")).toHaveLength(5)
+    boardButton.click()
+    expect(preview.hidden).toBe(true)
+    expect(fullList.hidden).toBe(false)
+    boardButton.click()
+    expect(preview.hidden).toBe(false)
+    expect(fullList.hidden).toBe(true)
+
+    // Start and finish, then Play again must not call confirm().
+    ;[...card.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Start run")!
+      .click()
+    await vi.waitFor(() => expect(dispatch).toBeDefined())
+    const confirmMock = vi.fn(() => false)
+    globalThis.confirm = confirmMock as unknown as typeof globalThis.confirm
+    try {
+      dispatch!(1)
+      await vi.waitFor(() => expect(overlay(root).textContent).toContain("SAME SEED · RANKED"))
+      ;[...overlay(root).querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent === "Play again")!
+        .click()
+      await vi.waitFor(() => expect(calls.start).toHaveLength(2))
+      expect(confirmMock).not.toHaveBeenCalled()
+    } finally {
+      globalThis.confirm = undefined as unknown as typeof globalThis.confirm
+    }
+  })
+
+  it("shows a notice and no target for a ghost with a different board layout", async () => {
+    type AnchorState = TestState & { width: number; height: number }
+    const anchorMeta: GameMeta = { ...meta, dailyAnchor: "centerReveal" }
+    const anchorCore: GameCore<AnchorState, number> = {
+      create: () => ({ phase: "playing", moves: 0, width: 9, height: 9 }),
+      step: (state) => ({ ...state, phase: "lost", moves: state.moves + 1 }),
+      phase: (state) => state.phase,
+      score,
+      serialize: (state) => state,
+    }
+    const anchorEntry: GameEntry = {
+      meta: anchorMeta,
+      core: anchorCore,
+      view: (context) => {
+        dispatch = context.dispatch
+        return { render: () => undefined, destroy: () => undefined }
+      },
+    }
+    const store = new Map<string, unknown>()
+    const calls = { start: [] as Array<Record<string, unknown>> }
+    const rivalScore: Score = { value: 80, type: "higher", won: false, ranked: true }
+    const boardEntry = {
+      playerId: "rival",
+      displayName: "Rival",
+      ghostId: "aaaaaaaaaaaaaaaaaaaaaaaa",
+      achievedAt: 1,
+      score: rivalScore,
+    }
+    const host: GameHost = {
+      name: "opencode",
+      storage: {
+        get: <T,>(key: string): T | undefined => store.get(key) as T | undefined,
+        set: (key, value) => {
+          store.set(key, value)
+        },
+        remove: (key) => {
+          store.delete(key)
+        },
+      },
+      audio: { play: () => undefined, muted: () => true, toggle: () => true },
+      toast: () => undefined,
+      best: () => undefined,
+      board: async () => [boardEntry],
+      ghost: async (ghostId) => ({
+        ghostId,
+        gameId: "test-game",
+        modeId: "solo",
+        seed: 1234,
+        gameVersion: "1.0.0",
+        displayName: "Rival",
+        score: rivalScore,
+        versionMatch: true,
+        // No anchor: a different layout from the auto-anchored Mineflag board.
+      }),
+      seedBoard: async (input) => ({
+        gameId: input.gameId,
+        modeId: input.modeId,
+        gameVersion: "1.0.0",
+        seed: input.seed,
+        seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
+        period: "seed",
+        entries: [boardEntry],
+      }),
+      seedStatus: async (input) => ({
+        gameId: input.gameId,
+        modeId: input.modeId,
+        gameVersion: "1.0.0",
+        seed: input.seed,
+        seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
+        playerId: "player-1",
+        attemptsUsed: 0,
+        attemptsLeft: 1,
+        nextRunRanked: true,
+      }),
+      authState: async () => ({ signedIn: true, playerId: "player-1", displayName: "Player" }),
+      start: async (input) => {
+        calls.start.push(input as unknown as Record<string, unknown>)
+        return {
+          seed: input.seed ?? 7,
+          runId: "run-layout",
+          gameVersion: "1.0.0",
+          seedKey: `test-game:solo:1.0.0:seed:${input.seed ?? 7}`,
+          ranked: true,
+          attemptsUsed: 1,
+          attemptsLeft: 0,
+          anchor: { type: "reveal", x: 4, y: 4 },
+        }
+      },
+      submit: async (run) => ({ ok: true, score: run.score, rank: 1, ranked: true }),
+    }
+    document.body.innerHTML = '<div id="arcade"></div>'
+    const root = document.querySelector<HTMLElement>("#arcade")!
+    arcade = createArcade({ root, games: [anchorEntry], host })
+    ;[...root.querySelectorAll<HTMLButtonElement>(".arcade-top-meta button")]
+      .find((button) => button.textContent === "Leaderboards")!
+      .click()
+    await vi.waitFor(() =>
+      expect(root.querySelector(".arcade-boards-list")?.textContent).toContain("Play seed"),
+    )
+    ;[...root.querySelectorAll<HTMLButtonElement>(".arcade-boards-list button")]
+      .find((button) => button.textContent === "Play seed")!
+      .click()
+    await vi.waitFor(() =>
+      expect(root.querySelector(".arcade-seed-pre-start")?.textContent).toContain(
+        "different board layout",
+      ),
+    )
+    const card = root.querySelector<HTMLElement>(".arcade-seed-pre-start")!
+    expect(card.querySelector(".arcade-seed-target")).toBeNull()
+    ;[...card.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "Start run")!
+      .click()
+    await vi.waitFor(() => expect(calls.start).toHaveLength(1))
+    expect(calls.start[0]).toEqual({ gameId: "test-game", modeId: "solo", seed: 1234 })
+  })
+
   it("renders Play seed, visible legend in hub and overlay, badges, pre-start warning, copy seed, no randomSeed fallback on error, and hides on LocalHost", async () => {
     const store = new Map<string, unknown>()
     const calls = {
@@ -307,7 +728,6 @@ describe("same-seed challenge", () => {
           gameVersion: "1.0.0",
           seed: input.seed,
           seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
-          anchored: Boolean(input.anchored),
           period: "seed",
           entries: input.seed === 99 ? [] : [boardEntry],
         }
@@ -325,7 +745,6 @@ describe("same-seed challenge", () => {
           gameVersion: "1.0.0",
           seed: input.seed,
           seedKey: `test-game:solo:1.0.0:seed:${input.seed}`,
-          anchored: Boolean(input.anchored),
           playerId: "player-1",
           ...state,
         }
@@ -441,6 +860,7 @@ describe("same-seed challenge", () => {
     const seedBoardButton = [...card.querySelectorAll<HTMLButtonElement>("button")].find(
       (button) => button.textContent === "Seed leaderboard",
     )!
+    expect(seedBoardButton.disabled).toBe(true)
     seedBoardButton.click()
 
     const startButton = [...card.querySelectorAll<HTMLButtonElement>("button")].find(

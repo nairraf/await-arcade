@@ -83,9 +83,15 @@ export function seedKeyFor(
   modeId: string,
   gameVersion: string,
   seed: number,
-  anchored = false,
 ): string {
-  return `${gameId}:${modeId}:${gameVersion}:seed:${seed}${anchored ? ":anchor" : ""}`
+  return `${gameId}:${modeId}:${gameVersion}:seed:${seed}`
+}
+
+function verifierFor(
+  verifiers: Record<string, VerifierEntry>,
+  gameId: string,
+): VerifierEntry | undefined {
+  return Object.hasOwn(verifiers, gameId) ? verifiers[gameId] : undefined
 }
 
 /** Build one challenge from an explicit game, mode, and date. */
@@ -97,7 +103,7 @@ export function challengeFor(
   date: string,
 ): DailyChallenge | undefined {
   if (!DATE.test(date)) return undefined
-  const entry = verifiers[gameId]
+  const entry = verifierFor(verifiers, gameId)
   const mode = entry?.meta.modes.find((candidate) => candidate.id === modeId)
   if (!entry || !mode || mode.ranked === false) return undefined
 
@@ -138,7 +144,7 @@ function overridePair(
   if (separator <= 0) return undefined
   const gameId = featured.slice(0, separator)
   const modeId = featured.slice(separator + 1)
-  const mode = verifiers[gameId]?.meta.modes.find((candidate) => candidate.id === modeId)
+  const mode = verifierFor(verifiers, gameId)?.meta.modes.find((candidate) => candidate.id === modeId)
   return mode && mode.ranked !== false ? { gameId, modeId } : undefined
 }
 

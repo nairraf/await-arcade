@@ -144,6 +144,34 @@ function seedAttempt(
   }
 }
 
+describe("MemoryStore rankKey ordering", () => {
+  it("orders rankKey by code unit and puts missing keys last", async () => {
+    const store = new MemoryStore()
+    await store.transaction(async (tx) => {
+      await tx.putEntry("rk", entry("missing", 1))
+      await tx.putEntry("rk", { ...entry("b", 1), rankKey: "000200|0000000000" })
+      await tx.putEntry("rk", { ...entry("a", 1), rankKey: "000100|0000000000" })
+      await tx.putSeedEntry("seed-rk", entry("seed-missing", 1))
+      await tx.putSeedEntry("seed-rk", {
+        ...entry("seed-b", 1),
+        rankKey: "000200|0000000000",
+      })
+      await tx.putSeedEntry("seed-rk", {
+        ...entry("seed-a", 1),
+        rankKey: "000100|0000000000",
+      })
+    })
+    expect((await store.top("rk", 10, "higher", "rankKey")).map((item) => item.playerId)).toEqual([
+      "a",
+      "b",
+      "missing",
+    ])
+    expect(
+      (await store.topSeed("seed-rk", 10, "higher", "rankKey")).map((item) => item.playerId),
+    ).toEqual(["seed-a", "seed-b", "seed-missing"])
+  })
+})
+
 describe("MemoryStore.transaction", () => {
   it("serializes concurrent callers and recovers after a thrown error", async () => {
     const store = new MemoryStore()

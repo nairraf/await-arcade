@@ -5,6 +5,7 @@ import type {
   GameEntry,
   GameMeta,
   Mode,
+  RunAnchor,
   Score,
   TargetComparison,
 } from "@await-arcade/contract"
@@ -88,6 +89,32 @@ export function targetComparisonLabel(
 
 export function renderSeedLegend(): HTMLElement {
   return el("div", "arcade-seed-legend", SEED_LEGEND)
+}
+
+/** Whether a previous run's anchor matches the server-derived seed board layout. */
+export function ghostLayoutMatches(
+  meta: GameMeta,
+  core: GameEntry["core"],
+  mode: Mode,
+  seed: number,
+  anchor: RunAnchor | undefined,
+): boolean {
+  if (meta.dailyAnchor !== "centerReveal") return !anchor
+  const state = core.create(seed, mode) as { width?: unknown; height?: unknown }
+  if (typeof state.width !== "number" || typeof state.height !== "number") {
+    return Boolean(anchor && anchor.type === "reveal")
+  }
+  const expected = {
+    type: "reveal",
+    x: Math.floor(state.width / 2),
+    y: Math.floor(state.height / 2),
+  }
+  return Boolean(
+    anchor &&
+      anchor.type === expected.type &&
+      anchor.x === expected.x &&
+      anchor.y === expected.y,
+  )
 }
 
 export function countdownLabel(ms: number): string {

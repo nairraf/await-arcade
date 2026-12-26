@@ -91,9 +91,9 @@ describe("api client", () => {
       gameVersion: entry.meta.version,
       seed,
       seedKey: `light-cycles:solo:${entry.meta.version}:seed:${seed}`,
-      anchored: false,
       period: "seed",
     })
+    expect(board).not.toHaveProperty("anchored")
     expect(board.entries).toHaveLength(1)
     expect(board.entries[0]).toMatchObject({ playerId: "api-seed", xpLevel: 1 })
     expect(board.entries[0]?.xpRank).toBeGreaterThan(0)
