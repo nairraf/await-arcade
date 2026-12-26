@@ -76,6 +76,17 @@ talking to the backend.
 
 **Patch 3 (2026-12-25):** beta-3 patch 3 (`0.3.3`, `await-arcade-beta-3-patch-3`) fixes fresh npm-only installs by defaulting production OpenCode/Antigravity hosts to `https://api.awaitarcade.com` when no installer `config.json` exists (dev builds stay localhost). Includes patches 1-2; no API/Cloud Run/Firestore changes; production Antigravity sidecar also defaults to the prod URL when no installer config exists; beta-4 remains reserved for larger work.
 
+## beta-4 — Distribution, Host Polish & Expert Content (planned; scope not locked)
+
+**Goal:** make installation and updates as low-friction as the games themselves, and deepen the turn-based puzzle line without growing it for its own sake.
+
+**In scope (draft)**
+
+- **Circuit Router Expert (8×8):** add an Expert tier above Hard (6×6) with a calibrated `minPar` gate, separate scoring/par-ceiling tuning so perfect solves do not saturate `MAX_SCORE`, a verified `fixtures/expert.json`, QA-policy coverage, daily-rotation handling, and a server registry deploy. Design discussion held 2026-12-26; do not start until the distribution/update work below is scoped.
+- **Installer/docs alignment:** make OpenCode's recommended install the npm package (`opencode plugin add await-arcade-opencode`) and make the release tarball installer default to **Antigravity only**, with explicit `--opencode-only` / `--both` opt-ins, duplicate-plugin guards, and matching uninstall flags. Keep the source installer dev-oriented.
+- **Client delivery & auto-updates:** resume scoping around packaging Await Arcade as a proper Antigravity Marketplace plugin (`plugin.json` + `sidecars/await-arcade/`, `agy plugin validate --strict`, partner intake) so the Antigravity App handles install/update lifecycle; keep OpenCode on its npm/plugin-manager update path. Evaluate tarball fallback update messaging only if Marketplace coverage is not enough; avoid a custom updater.
+- **Carry-over hardening:** remaining #14 post-beta-2 hardening items (Firestore emulator conformance, second-account deletion, two-player top-50, hosting CORS/rate limits, monitoring, hard-cap decision).
+
 ## Later
 
 - Async **Missile Defense**: attacker builds a wave, defender plays it.
