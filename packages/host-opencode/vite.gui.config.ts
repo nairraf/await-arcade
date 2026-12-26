@@ -10,9 +10,9 @@ const staleLegacy = join(root, isDev ? ".dev/gui-experimental.cjs" : "gui-experi
 const MAX_FILE_BYTES = 2 * 1024 * 1024
 
 function readPackageVersion(): string {
-  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version?: unknown }
+  const pkg = JSON.parse(readFileSync(join(root, "../../package.json"), "utf8")) as { version?: unknown }
   if (typeof pkg.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version)) {
-    throw new Error("GUI build: package.json has no valid semver version")
+    throw new Error("GUI build: root package.json has no valid semver version")
   }
   return pkg.version
 }

@@ -68,7 +68,39 @@ talking to the backend.
   5. **Symbolic Codebreaker (`codebreaker`, done on `development`)** — compact symbol deduction (`Mastermind`-style, zero dictionary bloat).
   6. **Crate Pusher (`crates`, done on `development`)** — Sokoban-style multi-room push puzzle (`Easy` 3 rooms 6×6, `Hard` 3 rooms 7×7, `Endless` rising rooms) with reverse-pull generation and BFS-optimal `par`.
 
-**Status (2026-12-20):** all beta-3 scope is on `development`, both hosts are smoke-tested, and all ranked modes have signed-in dev entries. The remaining release gate (#17) is the public docs/site deploy, prod deploy + signed-in smoke, daily challenge smoke, milestone close-out, and the `beta-3` tag (gated on Ian's approval).
+**Status (2026-12-21):** beta-3 shipped — `beta-3` tagged and released, prod API `00004-g64` serving all ten cartridges with the Secret Manager daily secret, both-host prod smoke and daily confirmed, site deployed, and `await-arcade-opencode@0.3.0` live on npm. Post-beta-3 work is #14 hardening plus policy/French sign-off.
+
+**Patch 1 (2026-12-25):** beta-3 patch 1 (`0.3.1`, `await-arcade-beta-3-patch-1`) is a host-only OpenCode fix — the window bridge retries the first RPC while OpenCode re-registers a location after 60-minute idle eviction, preventing a lost submit/start. No API, Firestore, or Antigravity changes.
+
+**Patch 2 (2026-12-25):** beta-3 patch 2 (`0.3.2`, `await-arcade-beta-3-patch-2`) makes root `package.json` the single app-version source — the shell footer shows `v0.3.2`, host `plugin.toml`/dev manifests and `package-release` read the same field, and the workflow derives the artifact name.
+
+**Patch 3 (2026-12-25):** beta-3 patch 3 (`0.3.3`, `await-arcade-beta-3-patch-3`) fixes fresh npm-only installs by defaulting production OpenCode/Antigravity hosts to `https://api.awaitarcade.com` when no installer `config.json` exists (dev builds stay localhost). Includes patches 1-2; no API/Cloud Run/Firestore changes; production Antigravity sidecar also defaults to the prod URL when no installer config exists; beta-4 remains reserved for larger work.
+
+## beta-4 — Leaderboards & Distribution (scope complete, 2026-12-26)
+
+**Goal:** make the leaderboard experience social and competitive, and make installation and updates low-friction. Cartridge content moves to beta-5.
+
+**Scope (complete)**
+
+- **Same-seed challenge & seed boards:** turn `Play seed` into a real same-seed challenge: the first run on a canonical seed (`gameId + modeId + gameVersion + seed`) is ranked and consumes one server-issued attempt on start; all later runs on that seed are unranked. Do not allow unranked practice before the ranked try. Add per-seed boards / top plays, target-score comparison using the board ranking policy, attempt tracking, replay-verification/version guards, and clear pre-start warning copy. Keep daily boards on their existing 3-attempt model. UI uses `Play seed` + `Unranked`/`1 ranked try` badges and a visible legend explaining the same board; tooltips are not reliable in OpenCode. Save “replay” for a future actual move-by-move rewatch. Keep internal `ghost` API naming, but use natural player-facing terms like “same seed”, “that player’s run”, or “previous run” in UI/docs.
+- **Active boards leaderboard hub:** split the All-time leaderboard page into “Active boards” (top 2 boards by rolling 7-day accepted ranked submissions, ideally distinct players with recency tiebreak; top 5 plays each; `View full board` selects/focuses the full board below) and the full filterable board explorer. Add a cached `GET /v1/boards/active?limit=2` backend endpoint, server-tracked rolling activity counters updated in the submit transaction and bootstrapped from existing `achievedAt` values. Keep the Daily tab as the single daily board; hide Active boards on `LocalHost`; seed boards stay secondary and are discovered from board rows/results rather than featured.
+- **Installer/docs alignment:** make OpenCode's recommended install the npm package (`opencode plugin add await-arcade-opencode`) and make the release tarball installer default to **Antigravity only**, with explicit `--opencode-only` / `--both` opt-ins, duplicate-plugin guards, and matching uninstall flags. Keep the source installer dev-oriented.
+- **Docs split:** keep `README.md` player/integrator-focused and client-side (install, play, uninstall); keep `CONTRIBUTING.md` focused on cartridge/contributor development; move release packaging, npm/GitHub publishing, site deploy, Cloud Run, Terraform, secrets, and prod smoke/rollback runbook into `docs/maintainers.md`, linking existing backend/infra docs instead of duplicating them. Consolidate cartridge instructions so `CONTRIBUTING` owns the workflow and `skills/await-arcade-game/SKILL.md` owns the detailed contract.
+- **Client delivery & auto-updates:** package Await Arcade as an Antigravity Marketplace plugin (`plugin.json` + `sidecars/await-arcade/`, `agy plugin validate --strict`, partner intake) so the Antigravity App handles install/update lifecycle; keep OpenCode on its npm/plugin-manager update path. Evaluate tarball fallback update messaging only if Marketplace coverage is not enough; avoid a custom updater.
+- **Carry-over hardening:** remaining #14 post-beta-2 hardening items (Firestore emulator conformance, second-account deletion, two-player top-50, hosting CORS/rate limits, monitoring, hard-cap decision).
+
+**Out of scope for beta-4**
+
+- New cartridges and Circuit Router Expert (8×8) — moved to beta-5 after the new leaderboard flows are playtested and solid.
+- Async attacker/defender Missile Defense (still a Later idea).
+- Actual move-by-move replay/rewatch (“replay” is reserved for that future feature).
+- A custom auto-updater (OpenCode uses npm/plugin manager; Antigravity uses Marketplace).
+- Public game registry / runtime third-party cartridge loading unless a sandbox exists.
+
+## beta-5 — New Cartridges & Expert Content (planned; scope not locked)
+
+- **Circuit Router Expert (8×8):** add an Expert tier above Hard (6×6) with a calibrated `minPar` gate, separate scoring/par-ceiling tuning so perfect solves do not saturate `MAX_SCORE`, a verified `fixtures/expert.json`, QA-policy coverage, daily-rotation handling, and a server registry deploy.
+- **New cartridge(s):** evaluate a Missile Command-style single-player defense cartridge (original name/art; realtime fixed-timestep core; seeded waves; replay-verified) and other cartridge candidates after beta-4 leaderboards are solid.
 
 ## Later
 

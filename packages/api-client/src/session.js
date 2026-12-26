@@ -14,15 +14,18 @@ export function stateDir(appName = "await-arcade") {
   return join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"), appName)
 }
 
-export function apiUrl(dir = stateDir()) {
+export const LOCAL_API_URL = "http://127.0.0.1:8787"
+export const PROD_API_URL = "https://api.awaitarcade.com"
+
+export function apiUrl(dir = stateDir(), fallback = LOCAL_API_URL) {
   if (process.env.AWAIT_ARCADE_API_URL) return process.env.AWAIT_ARCADE_API_URL
   try {
     const value = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))
     if (typeof value?.apiUrl === "string" && value.apiUrl.length > 0) return value.apiUrl
   } catch {
-    // No local config; fall back to the dev default.
+    // No local config; use the caller's fallback (dev default otherwise).
   }
-  return "http://127.0.0.1:8787"
+  return fallback
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

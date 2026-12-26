@@ -43,6 +43,29 @@ function errorMessage(error: unknown): string {
   return "Unknown error"
 }
 
+/**
+ * OpenCode evicts idle location services and lazily re-registers plugin server
+ * halves on the next request. An RPC that lands in that ~50 ms window gets a
+ * 400 `RPC is unavailable: <apiId>` before our handler exists. Retry briefly
+ * instead of losing a finished run (or failing to start one).
+ */
+const RPC_RETRY_DELAYS_MS = [150, 300, 600, 1000] as const
+
+function isUnavailableRpc(error: string, apiId: string): boolean {
+  return error === `RPC is unavailable: ${apiId}`
+}
+
+function retryDelayFor(attempt: number, error: string, apiId: string): number | undefined {
+  const delay = RPC_RETRY_DELAYS_MS[attempt]
+  return delay !== undefined && isUnavailableRpc(error, apiId) ? delay : undefined
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
 function unwrapRpcResult(json: unknown): unknown {
   if (json !== null && typeof json === "object" && "output" in json) {
     return (json as { output: unknown }).output
@@ -72,7 +95,30 @@ export function createBridgeHandler(deps: BridgeDeps): (payload: unknown) => Pro
     }
 
     try {
-      const res = await deps.rpc(deps.apiId, method, input, { server: "local" })
+      let res: RpcResponseLike | undefined
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          res = await deps.rpc(deps.apiId, method, input, { server: "local" })
+        } catch (error) {
+          const delay = retryDelayFor(attempt, errorMessage(error), deps.apiId)
+          if (delay !== undefined) {
+            await wait(delay)
+            continue
+          }
+          throw error
+        }
+        if (res.ok) break
+        const delay = retryDelayFor(attempt, res.error ?? "", deps.apiId)
+        if (delay !== undefined) {
+          await wait(delay)
+          continue
+        }
+        break
+      }
+      if (!res) {
+        deps.send({ type: "rpc:res", id, ok: false, error: `RPC ${method} failed` })
+        return
+      }
       if (!res.ok) {
         deps.send({
           type: "rpc:res",

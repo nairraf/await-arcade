@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { apiUrl, createHostSession, stateDir } from "@await-arcade/api-client"
+import { apiUrl, createHostSession, LOCAL_API_URL, PROD_API_URL, stateDir } from "@await-arcade/api-client"
 
 function readStateName(argv) {
   const index = argv.indexOf("--state-name")
@@ -17,7 +17,10 @@ function readStateName(argv) {
 
 const stateName = readStateName(process.argv.slice(2))
 const hostStateDir = stateDir(stateName)
-const hostApiUrl = apiUrl(hostStateDir)
+const hostApiUrl = apiUrl(
+  hostStateDir,
+  stateName.endsWith("-dev") ? LOCAL_API_URL : PROD_API_URL,
+)
 
 // Defaults so the sidecar can be run by hand for a quick check.
 if (!process.env.ANTIGRAVITY_SIDECAR_WEB_PORT) {

@@ -8,6 +8,7 @@ import type {
   Score,
 } from "@await-arcade/contract"
 import { createArcade, type Arcade } from "./index"
+import { ARCADE_VERSION } from "./version"
 
 /**
  * The shell is where identity, submission and the run overlays live, so it is
@@ -141,6 +142,13 @@ afterEach(() => {
 })
 
 describe("shell run overlays", () => {
+  it("shows the release version from root package.json in the footer", async () => {
+    const root = await mount()
+    const foot = root.querySelector(".arcade-foot")
+    expect(foot?.textContent).toContain(`Await Arcade v${ARCADE_VERSION}`)
+    expect(ARCADE_VERSION).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
+  })
+
   it("keeps the leaderboard reachable after a run and returns to the results", async () => {
     const root = await mount()
     const fire = await startRun(root)

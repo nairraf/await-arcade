@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { builtinModules } from "node:module"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -7,6 +7,16 @@ import { defineConfig } from "vite"
 const external = [...builtinModules, ...builtinModules.map((name) => `node:${name}`)]
 const isDev = process.env.ARCADE_DEV === "1"
 const outDir = isDev ? ".dev" : "dist"
+const rootVersion = (() => {
+  if (!isDev) return ""
+  const pkg = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8"),
+  ) as { version?: unknown }
+  if (typeof pkg.version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version)) {
+    throw new Error("Server build: root package.json has no valid semver version")
+  }
+  return pkg.version
+})()
 
 export default defineConfig({
   define: {
@@ -24,7 +34,7 @@ export default defineConfig({
               `${JSON.stringify(
                 {
                   name: "await-arcade-opencode-dev",
-                  version: "0.1.0",
+                  version: rootVersion,
                   private: true,
                   type: "module",
                   exports: {

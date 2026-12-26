@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
+  appendFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -15,27 +16,41 @@ import { fileURLToPath } from "node:url"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, "..")
-const version = process.env.RELEASE_VERSION ?? "0.3.0"
+const packageVersion = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version
+const version = process.env.RELEASE_VERSION || packageVersion
+const requestedName = process.env.RELEASE_NAME
+const releaseNames = {
+  "0.3.3": "await-arcade-beta-3-patch-3",
+  "0.3.2": "await-arcade-beta-3-patch-2",
+  "0.3.1": "await-arcade-beta-3-patch-1",
+  "0.3.0": "await-arcade-beta-3",
+  "0.2.0": "await-arcade-beta-2",
+}
 const releaseName =
-  process.env.RELEASE_NAME ??
-  (version === "0.3.0"
-    ? "await-arcade-beta-3"
-    : version === "0.2.0"
-      ? "await-arcade-beta-2"
-      : `await-arcade-${version}`)
+  requestedName && requestedName.length > 0
+    ? requestedName
+    : (releaseNames[version] ?? `await-arcade-${version}`)
 const releaseRoot = resolve(root, "dist-release")
 const out = resolve(releaseRoot, releaseName)
 
-if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
-  throw new Error(`invalid RELEASE_VERSION: ${version}`)
+if (
+  typeof version !== "string" ||
+  /[\r\n]/.test(version) ||
+  !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)
+) {
+  throw new Error(`invalid release version (RELEASE_VERSION or root package.json): ${String(version)}`)
 }
 if (
-  !releaseName ||
+  typeof releaseName !== "string" ||
+  /[\r\n]/.test(releaseName) ||
   !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(releaseName) ||
   basename(out) !== releaseName ||
   dirname(out) !== releaseRoot
 ) {
-  throw new Error(`invalid RELEASE_NAME: ${releaseName}`)
+  throw new Error(`invalid RELEASE_NAME: ${String(releaseName)}`)
+}
+if (process.env.GITHUB_OUTPUT) {
+  appendFileSync(process.env.GITHUB_OUTPUT, `release_name=${releaseName}\n`)
 }
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm"

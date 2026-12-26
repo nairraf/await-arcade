@@ -72,6 +72,13 @@ describe("host session queue", () => {
     try {
       expect(basename(stateDir("await-arcade-dev"))).toBe("await-arcade-dev")
       expect(apiUrl(dir)).toBe("https://dev.arcade.test")
+      const empty = tempDir()
+      expect(apiUrl(empty)).toBe("http://127.0.0.1:8787")
+      expect(apiUrl(empty, "https://api.awaitarcade.com")).toBe("https://api.awaitarcade.com")
+      expect(apiUrl(dir, "https://api.awaitarcade.com")).toBe("https://dev.arcade.test")
+      process.env.AWAIT_ARCADE_API_URL = "https://env.arcade.test"
+      expect(apiUrl(empty, "https://api.awaitarcade.com")).toBe("https://env.arcade.test")
+      delete process.env.AWAIT_ARCADE_API_URL
 
       const calls: string[] = []
       const session = createHostSession({

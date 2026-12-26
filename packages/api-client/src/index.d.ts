@@ -114,6 +114,8 @@ export interface HostSession {
 }
 
 export declare function stateDir(appName?: string): string
-export declare function apiUrl(dir?: string): string
+export declare const LOCAL_API_URL: string
+export declare const PROD_API_URL: string
+export declare function apiUrl(dir?: string, fallback?: string): string
 export declare function createHostSession(options: HostSessionOptions): HostSession
 export declare function createArcadeClient(options: ArcadeClientOptions): ArcadeClient

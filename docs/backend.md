@@ -365,15 +365,36 @@ from that file.
 
 ## Current state and next steps
 
-- Dev and prod Cloud Run + Firestore are live. Dev `/v1/games` serves all ten
-  cartridges; prod still runs the beta-2 revision with four cartridges until
-  the beta-3 prod deploy. Ranked submission, replay verification, boards,
-  GitHub Device Flow, daily challenge, XP/medals/rank, ghost practice, and
-  account deletion are implemented and covered by the local HTTP tests below.
-- Beta-3 release gate (#17): deploy prod from `main` (keeping the
-  `await-arcade-daily-secret:latest` Secret Manager reference), run one
-  signed-in smoke per host plus a daily smoke, publish the release assets, and
-  close the milestone.
+- Dev and prod Cloud Run + Firestore are live; both serve all ten cartridges.
+  Prod runs revision `await-arcade-api-00004-g64` since the beta-3 release
+  (2026-12-21), keeping the `await-arcade-daily-secret:latest` Secret Manager
+  reference. Ranked submission, replay verification, boards, GitHub Device
+  Flow, daily challenge, XP/medals/rank, ghost practice, and account deletion
+  are implemented and covered by the local HTTP tests below.
+- Beta-3 is released: `beta-3` tag/GitHub release, site deploy, both-host
+  signed-in prod smoke + daily smoke, and npm `await-arcade-opencode@0.3.0`
+  are complete; #17 and the beta-3 milestone are closed.
+- **Beta-3 patch 1 (`0.3.1`, 2026-12-25):** host-only OpenCode fix; the window
+  bridge retries `RPC is unavailable: await-arcade.api` briefly while OpenCode
+  re-registers a plugin after idle location eviction (60-minute TTL). No Cloud
+  Run, Firestore, or Antigravity change; prod API remains `00004-g64`. Release
+  artifact `await-arcade-beta-3-patch-1`, tag `beta-3-patch-1`, npm
+  `await-arcade-opencode@0.3.1`.
+- **Beta-3 patch 2 (`0.3.2`, 2026-12-25):** root `package.json` is the single
+  app-version source for the shell footer (`v0.3.2`), built `plugin.toml`/dev
+  manifest, `package-release` defaults, and workflow artifact name. Includes
+  patch 1's OpenCode RPC retry; no Cloud Run/Firestore/Antigravity change; prod
+  API remains `00004-g64`. Release artifact
+  `await-arcade-beta-3-patch-2`, tag `beta-3-patch-2`, npm
+  `await-arcade-opencode@0.3.2`.
+- **Beta-3 patch 3 (`0.3.3`, 2026-12-25):** fresh npm-only OpenCode installs had
+  no installer `config.json` and fell back to `http://127.0.0.1:8787`
+  (`ECONNREFUSED` on sign-in/best/daily). `apiUrl()` now accepts a caller
+  fallback; production OpenCode/Antigravity default to
+  `https://api.awaitarcade.com` (dev stays localhost). Includes patches 1-2; no
+  Cloud Run/Firestore change; prod API remains `00004-g64` (Antigravity sidecar default URL is also fixed).
+  Release artifact `await-arcade-beta-3-patch-3`, tag `beta-3-patch-3`, npm
+  `await-arcade-opencode@0.3.3`.
 - Post-beta-2 hardening (#14) remains: Firestore emulator store conformance,
   live second-account deletion, two-player top-50 verification, CORS/rate-limit
   behavior through Firebase Hosting, uptime/error monitoring, and a hard-cap
