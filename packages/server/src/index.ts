@@ -47,6 +47,7 @@ export interface RateLimitsConfig {
   readonly profilePerMin?: number
   readonly seedStartsPer10Min?: number
   readonly seedStatusPerMin?: number
+  readonly seedBoardPerMin?: number
 }
 
 export interface ArcadeServerOptions {
@@ -240,6 +241,8 @@ function createRateLimiter(windowMs: number, max: number, maxKeys = 1_000): (key
 export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeServer {
   const store = options.store ?? new MemoryStore()
   const verifiers = options.verifiers ?? defaultVerifiers
+  const verifierFor = (gameId: string): VerifierEntry | undefined =>
+    Object.hasOwn(verifiers, gameId) ? verifiers[gameId] : undefined
 
   /** Attach each entry's global arcade XP rank and level for the board UI. */
   async function withXp(entries: readonly BoardEntry[]): Promise<BoardEntry[]> {
@@ -270,6 +273,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
   const allowRunsPlayer = createRateLimiter(60_000, rl.runsPerMin ?? 30)
   const allowSeedStartsPlayer = createRateLimiter(10 * 60_000, rl.seedStartsPer10Min ?? 30)
   const allowSeedStatus = createRateLimiter(60_000, rl.seedStatusPerMin ?? 60)
+  const allowSeedBoard = createRateLimiter(60_000, rl.seedBoardPerMin ?? 60)
   const allowSubmitIp = createRateLimiter(60_000, rl.submitsPerMin ?? 20)
   const allowSubmitPlayer = createRateLimiter(60_000, rl.submitsPerMin ?? 20)
 
@@ -335,10 +339,9 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
         readonly seed: number
         readonly gameVersion: string
         readonly seedKey: string
-        readonly anchored: boolean
       }
     | undefined => {
-    const entry = verifiers[gameId]
+    const entry = verifierFor(gameId)
     if (!entry) {
       json(res, 404, { error: `unknown game: ${gameId}` })
       return undefined
@@ -366,19 +369,6 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
       }
       gameVersion = versionParam
     }
-    const anchoredParam = url.searchParams.get("anchored")
-    let anchored = false
-    if (anchoredParam !== null) {
-      if (anchoredParam === "1" || anchoredParam === "true") anchored = true
-      else {
-        json(res, 400, { error: "invalid anchored flag" })
-        return undefined
-      }
-    }
-    if (anchored && entry.meta.dailyAnchor !== "centerReveal") {
-      json(res, 400, { error: "mode does not support anchored seeds" })
-      return undefined
-    }
     return {
       entry,
       mode,
@@ -386,8 +376,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
       modeId,
       seed,
       gameVersion,
-      anchored,
-      seedKey: seedKeyFor(gameId, modeId, gameVersion, seed, anchored),
+      seedKey: seedKeyFor(gameId, modeId, gameVersion, seed),
     }
   }
 
@@ -637,7 +626,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           return
         }
 
-        const entry = verifiers[gameId]
+        const entry = verifierFor(gameId)
         if (!entry) {
           json(res, 404, { error: `unknown game: ${gameId}` }, false)
           return
@@ -655,6 +644,25 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
         const identity = await authenticate(req)
         if (requireAuth && !identity) throw new AuthError(401, "sign in required")
 
+        const hasSeed = body.seed !== undefined
+        const rawGhostId = body.ghostId
+        if (!hasSeed && rawGhostId !== undefined) {
+          json(res, 400, { error: "seed is required when ghostId is provided" }, false)
+          return
+        }
+        if (hasSeed && !isValidSeed(body.seed)) {
+          json(res, 400, { error: "invalid seed" }, false)
+          return
+        }
+        if (
+          rawGhostId !== undefined &&
+          (typeof rawGhostId !== "string" || !GHOST_ID.test(rawGhostId))
+        ) {
+          json(res, 400, { error: "invalid ghostId" }, false)
+          return
+        }
+        const requestedGhostId = typeof rawGhostId === "string" ? rawGhostId : undefined
+
         const requested =
           text(body.playerId) ?? text(req.headers["x-arcade-player"]) ?? "local"
         const player = await resolvePlayer(identity, requested)
@@ -665,21 +673,6 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
 
         if (!allowRunsPlayer(player)) {
           json(res, 429, { error: "too many run requests" }, false)
-          return
-        }
-
-        const hasSeed = body.seed !== undefined
-        const rawGhostId = body.ghostId
-        const rawAnchored = body.anchored
-        if (rawAnchored !== undefined && typeof rawAnchored !== "boolean") {
-          json(res, 400, { error: "invalid anchored flag" }, false)
-          return
-        }
-        const requestedAnchored = rawAnchored === true
-        if (!hasSeed && (rawGhostId !== undefined || requestedAnchored)) {
-          json(res, 400, {
-            error: "seed is required when ghostId or anchored is provided",
-          }, false)
           return
         }
 
@@ -710,23 +703,15 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           return
         }
 
-        const seed = body.seed
-        if (!isValidSeed(seed)) {
-          json(res, 400, { error: "invalid seed" }, false)
-          return
-        }
+        const seed = body.seed as number
         if (!allowSeedStartsPlayer(player)) {
           json(res, 429, { error: "too many seed requests" }, false)
           return
         }
 
         let ghost: GhostRecord | undefined
-        if (rawGhostId !== undefined) {
-          if (typeof rawGhostId !== "string" || !GHOST_ID.test(rawGhostId)) {
-            json(res, 400, { error: "invalid ghostId" }, false)
-            return
-          }
-          ghost = await store.getGhost(rawGhostId)
+        if (requestedGhostId !== undefined) {
+          ghost = await store.getGhost(requestedGhostId)
           if (!ghost) {
             json(res, 404, { error: "ghost not found" }, false)
             return
@@ -740,49 +725,36 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
             return
           }
         }
-        if (requestedAnchored && entry.meta.dailyAnchor !== "centerReveal") {
-          json(res, 400, { error: "mode does not support anchored seeds" }, false)
-          return
-        }
-        if (requestedAnchored && ghost && !ghost.anchor) {
-          json(res, 400, { error: "that run is not anchored" }, false)
-          return
-        }
 
-        let anchor: RunAnchor | undefined
-        let anchoredBoard = false
-        if (requestedAnchored) {
-          anchor = anchorFor(entry, mode, seed)
-          if (!anchor) {
-            json(res, 400, { error: "mode does not support anchored seeds" }, false)
-            return
-          }
-          anchoredBoard = true
-        } else if (ghost?.anchor) {
-          anchoredBoard = true
-          anchor =
-            entry.meta.dailyAnchor === "centerReveal"
-              ? (anchorFor(entry, mode, seed) ?? ghost.anchor)
-              : ghost.anchor
-        }
+        // Anchor games with dailyAnchor automatically so one canonical seed has one board.
+        const anchor =
+          entry.meta.dailyAnchor === "centerReveal"
+            ? anchorFor(entry, mode, seed)
+            : undefined
+        const ghostAnchorCompatible = anchor
+          ? Boolean(
+              ghost?.anchor &&
+                ghost.anchor.type === anchor.type &&
+                ghost.anchor.x === anchor.x &&
+                ghost.anchor.y === anchor.y,
+            )
+          : !ghost?.anchor
 
         let target: RunTarget | undefined
-        if (ghost && ghost.gameVersion === entry.meta.version && ghost.score) {
+        if (
+          ghost &&
+          ghost.gameVersion === entry.meta.version &&
+          ghost.score &&
+          ghostAnchorCompatible
+        ) {
           target = {
             ghostId: ghost.ghostId,
-            ...(ghost.displayName ? { displayName: ghost.displayName } : {}),
             score: ghost.score,
             ...(ghost.rankKey ? { rankKey: ghost.rankKey } : {}),
           }
         }
 
-        const seedKey = seedKeyFor(
-          gameId,
-          modeId,
-          entry.meta.version,
-          seed,
-          anchoredBoard,
-        )
+        const seedKey = seedKeyFor(gameId, modeId, entry.meta.version, seed)
         const baseRun: RunRecord = {
           runId,
           gameId,
@@ -798,6 +770,8 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
         }
 
         const outcome = await store.transaction(async (tx) => {
+          const currentPlayer = await tx.getPlayer(player)
+          if (!currentPlayer) return { missingPlayer: true as const }
           const existing = await tx.getSeedAttempt(seedKey, player)
           if (!existing || existing.attempts === 0) {
             await tx.putSeedAttempt({
@@ -813,11 +787,16 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
               updatedAt: createdAt,
             })
             await tx.putRun({ ...baseRun, ranked: true })
-            return { ranked: true }
+            return { missingPlayer: false as const, ranked: true }
           }
           await tx.putRun({ ...baseRun, ranked: false })
-          return { ranked: false }
+          return { missingPlayer: false as const, ranked: false }
         })
+
+        if (outcome.missingPlayer) {
+          json(res, 401, { error: "player no longer exists" }, false)
+          return
+        }
 
         json(res, 201, {
           runId: baseRun.runId,
@@ -958,12 +937,13 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           return
         }
 
-        const entry = verifiers[run.gameId]
+        const entry = verifierFor(run.gameId)
         if (!entry) {
           json(res, 404, { error: `unknown game: ${run.gameId}` }, false)
           return
         }
-        const modeDifficulty = entry.meta.modes.find((mode) => mode.id === run.modeId)?.difficulty
+        const runMode = entry.meta.modes.find((mode) => mode.id === run.modeId)
+        const modeDifficulty = runMode?.difficulty
 
         const body = record(await readBody(req))
         const replay = body.replay
@@ -1223,6 +1203,12 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           return
         }
 
+        const originAnchor =
+          !run.challengeId && entry.meta.dailyAnchor === "centerReveal" && runMode
+            ? anchorFor(entry, runMode, run.seed)
+            : undefined
+        const originCompatible =
+          !originAnchor || matchesAnchor(candidate.inputs[0], originAnchor)
         const originSeedKey = run.challengeId
           ? undefined
           : seedKeyFor(
@@ -1231,6 +1217,8 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
               run.gameVersion ?? entry.meta.version,
               run.seed,
             )
+        const shouldOriginSeed = Boolean(originSeedKey && originCompatible)
+        const ghostAnchor = run.anchor ?? (originCompatible ? originAnchor : undefined)
 
         const outcome = await store.transaction(async (tx) => {
           const current = await tx.getRun(runId)
@@ -1240,12 +1228,12 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
 
           // All reads must happen before any write in a Firestore transaction.
           const previous = await tx.getEntry(key, run.playerId)
-          const originAttempt = originSeedKey
-            ? await tx.getSeedAttempt(originSeedKey, run.playerId)
+          const originAttempt = shouldOriginSeed
+            ? await tx.getSeedAttempt(originSeedKey!, run.playerId)
             : undefined
           const originEntry =
-            originSeedKey && !originAttempt
-              ? await tx.getSeedEntry(originSeedKey, run.playerId)
+            shouldOriginSeed && !originAttempt
+              ? await tx.getSeedEntry(originSeedKey!, run.playerId)
               : undefined
           const xpAward = score.ranked
             ? await tx.recordXp({
@@ -1289,12 +1277,12 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
               displayName: player.displayName,
               score: best,
               ...(bestRankKey ? { rankKey: bestRankKey } : {}),
-              ...(run.anchor ? { anchor: run.anchor } : {}),
+              ...(ghostAnchor ? { anchor: ghostAnchor } : {}),
             })
             if (run.challengeId && previous?.ghostId && previous.ghostId !== runId) {
               await tx.deleteGhost(previous.ghostId)
             }
-            if (originSeedKey && !originAttempt && !originEntry) {
+            if (shouldOriginSeed && originSeedKey && !originAttempt && !originEntry) {
               await tx.putSeedAttempt({
                 seedKey: originSeedKey,
                 gameId: run.gameId,
@@ -1373,7 +1361,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           json(res, 404, { error: "ghost not found" })
           return
         }
-        const ghostEntry = verifiers[ghost.gameId]
+        const ghostEntry = verifierFor(ghost.gameId)
         if (!ghostEntry) {
           json(res, 404, { error: "ghost not found" })
           return
@@ -1407,7 +1395,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           return
         }
 
-        const entry = verifiers[challenge.gameId]
+        const entry = verifierFor(challenge.gameId)
         if (!entry) {
           json(res, 404, { error: `unknown game: ${challenge.gameId}` })
           return
@@ -1432,6 +1420,10 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
         parts[4] === "seeds" &&
         parts[5]
       ) {
+        if (!allowSeedBoard(clientIp(req, trustProxy))) {
+          json(res, 429, { error: "too many seed board requests" })
+          return
+        }
         const params = resolveSeedRoute(res, url, parts[2], parts[3], parts[5])
         if (!params) return
         const entries = await withXp(
@@ -1448,7 +1440,6 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           gameVersion: params.gameVersion,
           seed: params.seed,
           seedKey: params.seedKey,
-          anchored: params.anchored,
           period: "seed",
           entries,
         }, true, BOARD_CACHE_CONTROL)
@@ -1523,7 +1514,6 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
             gameVersion: params.gameVersion,
             seed: params.seed,
             seedKey: params.seedKey,
-            anchored: params.anchored,
             playerId: pid,
             attemptsUsed,
             attemptsLeft,
@@ -1540,7 +1530,6 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
           gameVersion: params.gameVersion,
           seed: params.seed,
           seedKey: params.seedKey,
-          anchored: params.anchored,
           playerId: pid,
           ...(enriched ? { entry: enriched } : {}),
           ...(rank !== undefined ? { rank } : {}),
@@ -1560,7 +1549,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
       ) {
         const gameId = parts[2]
         const modeId = parts[3]
-        const entry = verifiers[gameId]
+        const entry = verifierFor(gameId)
         if (!entry) {
           json(res, 404, { error: `unknown game: ${gameId}` })
           return
@@ -1637,7 +1626,7 @@ export function createArcadeServer(options: ArcadeServerOptions = {}): ArcadeSer
       ) {
         const gameId = parts[2]
         const modeId = parts[3]
-        const entry = verifiers[gameId]
+        const entry = verifierFor(gameId)
         if (!entry) {
           json(res, 404, { error: `unknown game: ${gameId}` })
           return

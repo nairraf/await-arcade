@@ -346,7 +346,6 @@ describe("OpenCodeEmbedHost", () => {
       modeId: "solo",
       seed: 55,
       ghostId: "abcdefabcdefabcdefabcdef",
-      anchored: true,
     })
     const startRequest = lastRpc()
     expect(startRequest).toMatchObject({
@@ -356,14 +355,13 @@ describe("OpenCodeEmbedHost", () => {
         modeId: "solo",
         seed: 55,
         ghostId: "abcdefabcdefabcdefabcdef",
-        anchored: true,
       },
     })
     const startResult = {
       seed: 55,
       runId: "run-55",
       gameVersion: "1.0.0",
-      seedKey: "game:solo:1.0.0:seed:55:anchor",
+      seedKey: "game:solo:1.0.0:seed:55",
       ranked: false,
       attemptsUsed: 1,
       attemptsLeft: 0,
@@ -378,7 +376,6 @@ describe("OpenCodeEmbedHost", () => {
       modeId: "solo",
       seed: 55,
       version: "1.0.0",
-      anchored: true,
     })
     const boardRequest = lastRpc()
     expect(boardRequest).toMatchObject({
@@ -388,7 +385,6 @@ describe("OpenCodeEmbedHost", () => {
         modeId: "solo",
         seed: 55,
         version: "1.0.0",
-        anchored: true,
       },
     })
     respondRpc(boardRequest.id, {
@@ -396,8 +392,7 @@ describe("OpenCodeEmbedHost", () => {
       modeId: "solo",
       gameVersion: "1.0.0",
       seed: 55,
-      seedKey: "game:solo:1.0.0:seed:55:anchor",
-      anchored: true,
+      seedKey: "game:solo:1.0.0:seed:55",
       period: "seed",
       entries: [
         {
@@ -433,7 +428,6 @@ describe("OpenCodeEmbedHost", () => {
       gameVersion: "1.0.0",
       seed: 55,
       seedKey: "game:solo:1.0.0:seed:55",
-      anchored: false,
       playerId: "p1",
       attemptsUsed: 0,
       attemptsLeft: 1,

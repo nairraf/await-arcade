@@ -97,7 +97,6 @@ app.api(
     session.start(data.gameId, data.modeId, {
       ...(data.seed !== undefined ? { seed: data.seed } : {}),
       ...(data.ghostId !== undefined ? { ghostId: data.ghostId } : {}),
-      ...(data.anchored !== undefined ? { anchored: data.anchored } : {}),
     }),
   "POST",
 )
@@ -123,7 +122,6 @@ app.api(
   (data) =>
     session.seedBoard(data.gameId, data.modeId, data.seed, {
       ...(data.version !== undefined ? { version: data.version } : {}),
-      ...(data.anchored !== undefined ? { anchored: data.anchored } : {}),
     }),
   "POST",
 )
@@ -132,7 +130,6 @@ app.api(
   (data) =>
     session.seedStatus(data.gameId, data.modeId, data.seed, {
       ...(data.version !== undefined ? { version: data.version } : {}),
-      ...(data.anchored !== undefined ? { anchored: data.anchored } : {}),
     }),
   "POST",
 )

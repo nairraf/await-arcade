@@ -57,7 +57,6 @@ export default {
         session.start(input.gameId, input.modeId, {
           ...(input.seed !== undefined ? { seed: input.seed } : {}),
           ...(input.ghostId !== undefined ? { ghostId: input.ghostId } : {}),
-          ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
         }),
       ),
       submit: output((input) => session.submit(input.runId, input.replay)),
@@ -80,13 +79,11 @@ export default {
       seedBoard: output((input) =>
         session.seedBoard(input.gameId, input.modeId, input.seed, {
           ...(input.version !== undefined ? { version: input.version } : {}),
-          ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
         }),
       ),
       seedStatus: output((input) =>
         session.seedStatus(input.gameId, input.modeId, input.seed, {
           ...(input.version !== undefined ? { version: input.version } : {}),
-          ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
         }),
       ),
       profile: output(() => session.profile()),

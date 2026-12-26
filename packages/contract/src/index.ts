@@ -415,7 +415,6 @@ export interface StartRunInput {
   readonly modeId: string
   readonly seed?: number
   readonly ghostId?: string
-  readonly anchored?: boolean
 }
 
 export interface StartRunResult {
@@ -435,7 +434,6 @@ export interface SeedQuery {
   readonly modeId: string
   readonly seed: number
   readonly version?: string
-  readonly anchored?: boolean
 }
 
 export interface SeedBoard {
@@ -444,7 +442,6 @@ export interface SeedBoard {
   readonly gameVersion: string
   readonly seed: number
   readonly seedKey: string
-  readonly anchored: boolean
   readonly period: string
   readonly entries: readonly BoardEntry[]
 }
@@ -455,7 +452,6 @@ export interface SeedStatus {
   readonly gameVersion: string
   readonly seed: number
   readonly seedKey: string
-  readonly anchored: boolean
   readonly playerId: string
   readonly attemptsUsed?: number
   readonly attemptsLeft?: number

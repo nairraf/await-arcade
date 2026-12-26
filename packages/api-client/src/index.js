@@ -45,7 +45,6 @@ export function createArcadeClient(options) {
   function seedQuery(options = {}) {
     const params = new URLSearchParams()
     if (options.version !== undefined) params.set("version", options.version)
-    if (options.anchored === true) params.set("anchored", "1")
     const suffix = params.toString()
     return suffix ? `?${suffix}` : ""
   }
@@ -73,7 +72,6 @@ export function createArcadeClient(options) {
         playerId,
         ...(options.seed !== undefined ? { seed: options.seed } : {}),
         ...(options.ghostId !== undefined ? { ghostId: options.ghostId } : {}),
-        ...(options.anchored !== undefined ? { anchored: options.anchored } : {}),
       }),
     })
     return copyStartResult(body)

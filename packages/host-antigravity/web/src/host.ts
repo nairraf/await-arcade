@@ -110,7 +110,6 @@ export class SidecarHost extends LocalHost {
       modeId: input.modeId,
       ...(input.seed !== undefined ? { seed: input.seed } : {}),
       ...(input.ghostId !== undefined ? { ghostId: input.ghostId } : {}),
-      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
     })
   }
 
@@ -191,19 +190,24 @@ export class SidecarHost extends LocalHost {
       modeId: input.modeId,
       seed: input.seed,
       ...(input.version !== undefined ? { version: input.version } : {}),
-      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
     })
     return { ...result, entries: normaliseBoard(result.entries) }
   }
 
   async seedStatus(input: SeedQuery): Promise<SeedStatus> {
-    return this.call<SeedStatus>("/api/seed-status", {
+    const result = await this.call<SeedStatus>("/api/seed-status", {
       gameId: input.gameId,
       modeId: input.modeId,
       seed: input.seed,
       ...(input.version !== undefined ? { version: input.version } : {}),
-      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
     })
+    if (!result.entry) return result
+    const normalised = normaliseBoard([result.entry])[0]
+    if (!normalised) {
+      const { entry: _entry, ...rest } = result
+      return rest
+    }
+    return { ...result, entry: normalised }
   }
 
   async profile(): Promise<ArcadeProfile> {

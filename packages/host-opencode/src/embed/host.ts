@@ -367,7 +367,6 @@ export class OpenCodeEmbedHost extends LocalHost {
       modeId: input.modeId,
       ...(input.seed !== undefined ? { seed: input.seed } : {}),
       ...(input.ghostId !== undefined ? { ghostId: input.ghostId } : {}),
-      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
     })
     return {
       seed: result.seed,
@@ -458,7 +457,6 @@ export class OpenCodeEmbedHost extends LocalHost {
       modeId: input.modeId,
       seed: input.seed,
       ...(input.version !== undefined ? { version: input.version } : {}),
-      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
     })
     return { ...result, entries: normaliseBoard(result.entries) }
   }
@@ -469,7 +467,6 @@ export class OpenCodeEmbedHost extends LocalHost {
       modeId: input.modeId,
       seed: input.seed,
       ...(input.version !== undefined ? { version: input.version } : {}),
-      ...(input.anchored !== undefined ? { anchored: input.anchored } : {}),
     })
     if (!result.entry) return result
     const normalised = normaliseBoard([result.entry])[0]
