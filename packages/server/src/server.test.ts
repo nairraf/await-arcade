@@ -2828,6 +2828,192 @@ describe("seed challenge", () => {
     })
   })
 
+  it("treats existing origin seed attempts as final on all-time PB submit", async () => {
+    const store = new MemoryStore()
+    await withServer({ store, rateLimits: SEED_RATE_LIMITS }, async (root) => {
+      const light = verifiers["light-cycles"]!
+      const lightMode = light.meta.modes.find((candidate) => candidate.id === "solo")!
+      const lightReplay = (seed: number) =>
+        playRealtime(light.core, light.meta, {
+          seed,
+          mode: lightMode,
+          ticks: 4000,
+          inputs: [],
+        })
+
+      // (a) A completed ranked seed run's board entry and attempt survive a later
+      // random all-time PB on the same seed unchanged.
+      const completedPlayer = "final-completed"
+      const completedRandomRes = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: completedPlayer,
+      })
+      const completedRandom = (await completedRandomRes.json()) as {
+        runId: string
+        seed: number
+      }
+      const completedKey = `light-cycles:solo:${light.meta.version}:seed:${completedRandom.seed}`
+      const completedSeedRes = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: completedPlayer,
+        seed: completedRandom.seed,
+      })
+      expect(completedSeedRes.status).toBe(201)
+      const completedSeed = (await completedSeedRes.json()) as {
+        runId: string
+        ranked: boolean
+      }
+      expect(completedSeed.ranked).toBe(true)
+      const completedSubmit = await submitReplay(
+        root,
+        completedSeed.runId,
+        lightReplay(completedRandom.seed).replay,
+      )
+      expect(completedSubmit.status).toBe(200)
+      const completedEntryBefore = await store.getSeedEntry(completedKey, completedPlayer)
+      const completedAttemptBefore = await store.getSeedAttempt(completedKey, completedPlayer)
+      expect(completedEntryBefore?.ghostId).toBe(completedSeed.runId)
+      expect(completedAttemptBefore).toMatchObject({ attempts: 1, hasEntry: true })
+
+      const completedAllTime = await submitReplay(
+        root,
+        completedRandom.runId,
+        lightReplay(completedRandom.seed).replay,
+      )
+      expect(completedAllTime.status).toBe(200)
+      expect(await store.getSeedEntry(completedKey, completedPlayer)).toEqual(
+        completedEntryBefore,
+      )
+      expect(await store.getSeedAttempt(completedKey, completedPlayer)).toEqual(
+        completedAttemptBefore,
+      )
+      const completedBoard = (await fetch(
+        `${root}/v1/boards/light-cycles/solo/seeds/${completedRandom.seed}`,
+      ).then((response) => response.json())) as {
+        entries: Array<{ playerId: string; ghostId?: string }>
+      }
+      expect(completedBoard.entries).toHaveLength(1)
+      expect(completedBoard.entries[0]).toMatchObject({
+        playerId: completedPlayer,
+        ghostId: completedSeed.runId,
+      })
+
+      // (b) An abandoned ranked try (hasEntry: false) also stays final: a later
+      // random all-time PB must not create a seed-board entry or rewrite the attempt.
+      const abandonedPlayer = "final-abandoned"
+      const abandonedRandomRes = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: abandonedPlayer,
+      })
+      const abandonedRandom = (await abandonedRandomRes.json()) as {
+        runId: string
+        seed: number
+      }
+      const abandonedKey = `light-cycles:solo:${light.meta.version}:seed:${abandonedRandom.seed}`
+      const abandonedSeedRes = await postRun(root, {
+        gameId: "light-cycles",
+        modeId: "solo",
+        playerId: abandonedPlayer,
+        seed: abandonedRandom.seed,
+      })
+      expect(abandonedSeedRes.status).toBe(201)
+      expect(((await abandonedSeedRes.json()) as { ranked: boolean }).ranked).toBe(true)
+      for (let practice = 0; practice < 3; practice += 1) {
+        const practiceRes = await postRun(root, {
+          gameId: "light-cycles",
+          modeId: "solo",
+          playerId: abandonedPlayer,
+          seed: abandonedRandom.seed,
+        })
+        expect(practiceRes.status).toBe(201)
+        expect(((await practiceRes.json()) as { ranked: boolean }).ranked).toBe(false)
+      }
+      const abandonedAttemptBefore = await store.getSeedAttempt(abandonedKey, abandonedPlayer)
+      expect(abandonedAttemptBefore).toMatchObject({ attempts: 1, hasEntry: false })
+      expect(await store.getSeedEntry(abandonedKey, abandonedPlayer)).toBeUndefined()
+
+      const abandonedAllTime = await submitReplay(
+        root,
+        abandonedRandom.runId,
+        lightReplay(abandonedRandom.seed).replay,
+      )
+      expect(abandonedAllTime.status).toBe(200)
+      expect(await store.getSeedEntry(abandonedKey, abandonedPlayer)).toBeUndefined()
+      expect(await store.getSeedAttempt(abandonedKey, abandonedPlayer)).toEqual(
+        abandonedAttemptBefore,
+      )
+      const abandonedBoard = (await fetch(
+        `${root}/v1/boards/light-cycles/solo/seeds/${abandonedRandom.seed}`,
+      ).then((response) => response.json())) as { entries: unknown[] }
+      expect(abandonedBoard.entries).toHaveLength(0)
+      const abandonedStatus = (await fetch(
+        `${root}/v1/boards/light-cycles/solo/seeds/${abandonedRandom.seed}/player/${abandonedPlayer}`,
+      ).then((response) => response.json())) as Record<string, unknown>
+      expect(abandonedStatus).toMatchObject({
+        attemptsUsed: 1,
+        attemptsLeft: 0,
+        nextRunRanked: false,
+      })
+
+      // (c) Existing hasEntry: true seed-board entries survive both a worse and a
+      // better all-time PB on the same seed.
+      const mine = verifiers["mineflag"]!
+      const mineMode = mine.meta.modes.find((candidate) => candidate.id === "beginner")!
+      const preseededAllTimePb = async (
+        playerId: string,
+        seedFlagPairs: number,
+        allTimeFlagPairs: number,
+      ) => {
+        const randomRes = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId,
+        })
+        const randomRun = (await randomRes.json()) as { runId: string; seed: number }
+        const seedKey = `mineflag:beginner:${mine.meta.version}:seed:${randomRun.seed}`
+        const seedRes = await postRun(root, {
+          gameId: "mineflag",
+          modeId: "beginner",
+          playerId,
+          seed: randomRun.seed,
+        })
+        expect(seedRes.status).toBe(201)
+        const seedRun = (await seedRes.json()) as {
+          runId: string
+          ranked: boolean
+          seedKey: string
+        }
+        expect(seedRun.ranked).toBe(true)
+        expect(seedRun.seedKey).toBe(seedKey)
+        const seedWin = playTurn(mine.core, mine.meta, {
+          seed: randomRun.seed,
+          mode: mineMode,
+          inputs: mineflagWinInputs(randomRun.seed, "beginner", { x: 4, y: 4 }, seedFlagPairs),
+        })
+        expect((await submitReplay(root, seedRun.runId, seedWin.replay)).status).toBe(200)
+        const entryBefore = await store.getSeedEntry(seedKey, playerId)
+        const attemptBefore = await store.getSeedAttempt(seedKey, playerId)
+        expect(entryBefore?.ghostId).toBe(seedRun.runId)
+        expect(attemptBefore).toMatchObject({ attempts: 1, hasEntry: true })
+
+        const allTimeWin = playTurn(mine.core, mine.meta, {
+          seed: randomRun.seed,
+          mode: mineMode,
+          inputs: mineflagWinInputs(randomRun.seed, "beginner", { x: 4, y: 4 }, allTimeFlagPairs),
+        })
+        const allTimeSubmit = await submitReplay(root, randomRun.runId, allTimeWin.replay)
+        expect(allTimeSubmit.status).toBe(200)
+        expect(await store.getSeedEntry(seedKey, playerId)).toEqual(entryBefore)
+        expect(await store.getSeedAttempt(seedKey, playerId)).toEqual(attemptBefore)
+      }
+      await preseededAllTimePb("final-pb-worse", 0, 2)
+      await preseededAllTimePb("final-pb-better", 4, 0)
+    })
+  })
+
   it("rejects prototype game ids with 404 instead of 500", async () => {
     await withServer({ rateLimits: SEED_RATE_LIMITS }, async (root) => {
       for (const gameId of ["constructor", "toString", "__proto__"]) {
