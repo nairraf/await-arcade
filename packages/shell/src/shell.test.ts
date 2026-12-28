@@ -373,7 +373,7 @@ describe("same-seed challenge", () => {
       overlayPlaySeed.click()
       await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1))
       expect(confirmMock).toHaveBeenCalledWith(
-        "Leave this seed run? Your 1 ranked try is already used; the next run will be unranked.",
+        "Leave this seed run? Your 1 ranked try is used; the next run is unranked.",
       )
       expect(root.querySelector(".arcade-game")).not.toBeNull()
       expect(root.querySelector(".arcade-seed-pre-start")).toBeNull()

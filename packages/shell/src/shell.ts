@@ -51,9 +51,9 @@ import {
 
 const NORMAL_LEAVE_MESSAGE = "Leave this run? Your score will not be submitted."
 const SEED_LEAVE_MESSAGE =
-  "Leave this seed run? Your 1 ranked try is already used; the next run will be unranked."
+  "Leave this seed run? Your 1 ranked try is used; the next run is unranked."
 const SEED_RESTART_MESSAGE =
-  "Restart this seed run? Your 1 ranked try is already used; the next run will be unranked."
+  "Restart this seed run? Your 1 ranked try is used; the next run is unranked."
 
 export interface ArcadeOptions {
   readonly root: HTMLElement
@@ -724,9 +724,9 @@ export function createArcade(options: ArcadeOptions): Arcade {
         "div",
         "arcade-seed-warning",
         signedOut
-          ? "Sign in to play seed runs and keep your 1 ranked try on this seed."
+          ? "Sign in to take your 1 ranked try on this seed."
           : statusFailed
-            ? "Could not check your ranked try on this seed. The server will confirm when you start."
+            ? "Could not check your ranked try. The server will confirm when you start."
             : seedWarning(ranked),
       ),
     )
@@ -833,10 +833,10 @@ export function createArcade(options: ArcadeOptions): Arcade {
       const matches = versionCompatible && layoutCompatible
       const notice = !versionCompatible
         ? ghost.gameVersion
-          ? `Played on v${ghost.gameVersion}. This run starts fresh on the current version.`
-          : "Older run (version unknown). This run starts fresh on the current version."
+          ? `Played on v${ghost.gameVersion}. Starting fresh on the current version.`
+          : "Older run. Starting fresh on the current version."
         : !layoutCompatible
-          ? "That run used a different board layout for this seed. Target comparison is unavailable."
+          ? "That run used a different board layout. Target comparison is unavailable."
           : undefined
       await openPreStart({
         entry,
@@ -1339,9 +1339,9 @@ export function createArcade(options: ArcadeOptions): Arcade {
 
       if (isSeedRun) {
         if (!seedRanked || submit.ranked === false) {
-          detailParts.push("Unranked run on this seed — no seed leaderboard entry or XP.")
+          detailParts.push("Unranked run on this seed — no leaderboard entry or XP.")
         } else if (submit.ok) {
-          detailParts.push("Same-seed leaderboard updated.")
+          detailParts.push("Seed leaderboard updated.")
         } else {
           detailParts.push(submit.reason ?? "Submission failed.")
         }
