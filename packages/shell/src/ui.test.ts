@@ -180,10 +180,10 @@ describe("shell ui helpers", () => {
     expect(SEED_LEGEND.toLowerCase()).not.toContain("replay")
 
     expect(seedWarning(true)).toBe(
-      "Warning: starting consumes your 1 ranked try on this seed (even if you leave or restart). Later runs on this seed are unranked.",
+      "Starting uses your 1 ranked try, even if you leave or restart. Later runs are unranked.",
     )
     expect(seedWarning(false)).toBe(
-      "You already used your ranked try on this seed. This run is unranked — no seed leaderboard entry or XP.",
+      "Ranked try used. This run is unranked: no leaderboard entry or XP.",
     )
 
     expect(

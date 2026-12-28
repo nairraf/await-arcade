@@ -58,7 +58,7 @@ export function randomSeed(): number {
 }
 
 export const SEED_LEGEND =
-  "Play seed: starts the same board seed as that player's run. Your first run on a seed is your 1 ranked try on that seed's leaderboard; later runs on the same seed are Unranked."
+  "Play seed: same board as that run. First run: 1 ranked try. Later runs: Unranked."
 
 export function parseSeedInput(raw: string): number | undefined {
   const value = raw.trim().replace(/^#/, "")
@@ -69,8 +69,8 @@ export function parseSeedInput(raw: string): number | undefined {
 
 export function seedWarning(ranked: boolean): string {
   return ranked
-    ? "Warning: starting consumes your 1 ranked try on this seed (even if you leave or restart). Later runs on this seed are unranked."
-    : "You already used your ranked try on this seed. This run is unranked — no seed leaderboard entry or XP."
+    ? "Starting uses your 1 ranked try, even if you leave or restart. Later runs are unranked."
+    : "Ranked try used. This run is unranked: no leaderboard entry or XP."
 }
 
 export function targetComparisonLabel(
