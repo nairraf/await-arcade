@@ -107,6 +107,7 @@ talking to the backend.
 - Async **Missile Defense**: attacker builds a wave, defender plays it.
 - Real-time **Neon Cycles** and **Pong**.
 - More cartridges: Space Invaders-like, Pong.
+- **Antigravity shared state across chat sidecars:** Antigravity starts a separate sidecar and aux-pane view per agent chat, so guest identity, local bests, theme/sound/auto-pause settings, and the offline submit queue diverge between chats. Share host/player state through the native state directory (or a single shared sidecar/bridge) so every chat sees the same Await Arcade instance.
 - A public game registry / marketplace only if a sandbox exists.
 
 ## How we work
